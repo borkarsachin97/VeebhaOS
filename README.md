@@ -11,6 +11,14 @@
 [![Kernel: RTOS & Linux](https://img.shields.io/badge/Kernel-FreeRTOS%20%7C%20Linux%20Kernel-informational.svg)](docs/porting-guide.md)
 [![Manifesto: Author Note](https://img.shields.io/badge/Manifesto-Release%20Note-purple.svg)](AUTHOR_NOTE.md)
 
+</div>
+
+> "Oneself is truly the refuge of oneself; what other refuge could there be?  
+> With oneself thoroughly disciplined, one attains a refuge rarely found."  
+> — **The Buddha (Dhammapada, Verse 160)**
+
+<div align="center">
+
 <br/>
 
 <img src="docs/screenshots/veebhaos_overview_grid.png" width="900" alt="VeebhaOS v2.0 Feature Overview Grid" />
@@ -28,7 +36,7 @@
 **VeebhaOS v2.0** is a freestanding C99 operating system designed for hardware-constrained feature phones and embedded devices (such as 176x220 or 240x320 RGB565 portrait displays). Version 2.0 replaces heavy toolkit abstractions with a custom **Direct-Framebuffer 16-bit RGB565 UI Engine** (Zero LVGL, zero floating-point arithmetic) paired with hardware-agnostic `BOARD_HAS_*` capability flags.
 
 ### Reference Targets & Out-of-Tree BSP Model
-1. **Desktop Simulator (`boards/simulator/`)**: Full native SDL2 simulator running the direct-framebuffer UI engine, `.vapp` runtime, emulator/J2ME frontends, TCP Agent Shell (`127.0.0.1:2323`), and automated test suite on Linux, macOS, and Windows (WSL).
+1. **Desktop Simulator (`boards/simulator/`)**: Full native SDL2 simulator running the direct-framebuffer UI engine, native apps, emulator/J2ME frontends, TCP Agent Shell (`127.0.0.1:2323`), and automated test suite on Linux, macOS, and Windows (WSL).
 2. **Reliance JioPhone F320B (`boards/jio_f320b/`)**: Linux kernel ARM target (`CONFIG_BOARD_JIO_F320B`, `CONFIG_KERNEL_LINUX=1`) for Snapdragon 205 (MSM8905, 240x320 LCD, evdev keypad).
 3. **External Hardware BSPs (`BSP_DIR=/path/to/bsp`)**: Bare-metal RTOS boards (e.g., RDA8809 MIPS32 targets) live out-of-tree and opt into OS subsystems strictly via compile-time capability flags (`BOARD_HAS_*`) in [`boards/board_config.h`](boards/board_config.h).
 
@@ -49,7 +57,7 @@ See the [Porting Guide (FreeRTOS & Linux Kernel)](docs/porting-guide.md) and [`p
   * **Chip-8** built-in emulator.
   * Optional third-party patches in [`ports/`](ports/README.md) for **gnuboy** (`.gb` / `.gbc`), **InfoNES** (`.nes`), and **nano_j2me** (`.jar` MIDP 2.0 + Nokia UI), supporting 90-degree CCW landscape scaling and hardware key chords.
 * **Multimedia & Phone Suite**: Dialer, Contacts, SMS Messages, Call Log, Audio Player (MP3/WAV/FLAC), FM Radio, Camera viewfinder, Voice Recorder, File Explorer, Notes, Alarm Clock, Countdown Timer, Brick Arcade, and Retro Snake.
-* **VDB1 CRC32 Config Store & `.vapp` Dynamic Packages**: Compact CRC32-verified key-value database (`0:/veebha.db` on FatFs or host file on POSIX) and `.vapp` micro-application loader (`tools/make-vapp.py`).
+* **VDB1 CRC32 Config Store (`veebha_db.c`)**: Compact CRC32-verified binary key-value database persisted to `0:/veebha.db` on FatFs targets or `/tmp/veebha_sim.db` on host POSIX targets.
 * **Remote Agent & Debug Shell (`tools/veebha-shell.py`)**: Interactive console over USB CDC-ACM or TCP (`2323`) supporting live CRC32 framebuffer captures (`shot`), key injection (`key`), app launching (`open`), and hardware inspection when enabled by the BSP.
 
 For a deeper feature walkthrough, see [Full Features Showcase](docs/features.md).
@@ -62,7 +70,7 @@ For a deeper feature walkthrough, see [Full Features Showcase](docs/features.md)
 +-------------------------------------------------------------------------+
 |                              APPLICATIONS                               |
 |   Dialer | Contacts | Messages | Music | Radio | Camera | Files | Tools |
-|   Monitor & Quad Graphs | VAPPs (.vapp) | Chip-8 / GB / NES / Java ME   |
+|   Monitor & Quad Graphs | Tools | Chip-8 / GB / NES / Java ME Runtime     |
 +-------------------------------------------------------------------------+
 |                    NATIVE UI ENGINE & WINDOW MANAGER                    |
 |   Direct RGB565 Primitives | Screen Stack | Quick Panel | Lock & T9     |
@@ -90,7 +98,7 @@ sudo apt install -y build-essential cmake libsdl2-dev
 
 #### Build & Run
 ```bash
-git clone https://github.com/vixxkigoli/VeebhaOS.git
+git clone https://github.com/borkarsachin97/VeebhaOS.git
 cd VeebhaOS
 
 # Launch interactive SDL2 desktop simulator (TCP shell on 127.0.0.1:2323)
@@ -153,18 +161,22 @@ Comprehensive guides are available in the [`docs/`](docs/) directory:
   * [Window Manager & Navigation Model](docs/architecture/window-manager.md)
 * **Hardware & Diagnostics**:
   * [USB CDC-ACM Logging & Debug Console](docs/hardware/usb-log-console.md)
-* **VAPP Developer SDK & Evolution**:
-  * [VAPP Package Specification](docs/sdk/vapp-specification.md)
-  * [Dynamic VAPP Evolution & OS Integration](docs/specs/dynamic-vapp-evolution.md)
+* **SDK & UI Engine**:
   * [Universal Multi-Screen Layout Guidelines](docs/sdk/universal-screens.md)
   * [Creating Your First 2D Arcade Game (Tutorial)](docs/sdk/creating-your-first-game.md)
   * [Core SDK API Reference](docs/sdk/api-reference.md)
 * **Features & Ports**:
   * [Full Features Showcase](docs/features.md)
   * [Third-Party Emulator & J2ME Patches (`ports/`)](ports/README.md)
-  * [Release Notes v1.0](RELEASE_NOTES_v1.0.md)
+  * [Author Manifesto & Release Note](AUTHOR_NOTE.md)
 * **Contributing**:
   * [Coding Standards & Verification](docs/contributing/coding-standards.md)
+
+---
+
+## Acknowledgments & Special Thanks
+
+Special thanks to **[@Flee-Time](https://github.com/Flee-Time)** ([Flee-Time/SM-B310E](https://github.com/Flee-Time/SM-B310E/)) and **Claude** for creating such a warm, crisp, and smooth native feature-phone UI architecture. Porting and adapting that direct RGB565 engine made it possible for VeebhaOS v2.0 to retire LVGL completely and deliver a fast, cohesive user experience on bare-metal hardware.
 
 ---
 

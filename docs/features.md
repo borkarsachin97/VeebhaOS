@@ -30,7 +30,7 @@
 
 ---
 
-## 3. Emulators, Java ME & Dynamic VAPPs
+## 3. Emulators & Java ME Runtime
 
 * **Built-in Chip-8 Interpreter (`veebha_app_chip8.c`)**: Play `.ch8` / `.rom` games directly from storage.
 * **90-degree CCW Landscape Rotation & Chords (`veebha_emu_rot.c`)**: Landscape scaling for wider emulation viewport with shared ISRAM strip buffers and diagonal keypad chord support.
@@ -38,7 +38,6 @@
   * **Game Boy / Game Boy Color**: `gnuboy` patch (`ports/gnuboy.patch`) supporting `.gb` and `.gbc` ROMs (up to 4 MB streaming bank cache).
   * **NES Console**: `InfoNES` patch (`ports/infones.patch`) supporting `.nes` ROMs.
   * **Java ME Runtime**: `nano_j2me` patch (`ports/nano_j2me.patch`) supporting `.jar` MIDP 2.0 / CLDC 1.1 / Nokia UI midlets with QVGA scaling and record stores.
-* **Dynamic VAPP Loader (`veebha_app_mgr.c`)**: CRC16-verified `.vapp` package arena supporting dynamic install/launch of Stopwatch, Counter, Dice, and custom applets (`tools/make-vapp.py`).
 
 ---
 

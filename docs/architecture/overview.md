@@ -1,87 +1,51 @@
-# VeebhaOS Architecture Overview
+# VeebhaOS v2.0 System Architecture Overview
 
-This document describes the architectural layers and subsystem interactions comprising VeebhaOS.
+VeebhaOS v2.0 is architected as a modular, four-layer embedded operating system engineered to deliver smooth UI performance, deterministic memory behavior, and capability-driven portability across MIPS32/ARM bare-metal microcontrollers, Linux feature phones, and desktop hosts.
 
 ---
 
-## 1. Five-Layer Architecture
-
-VeebhaOS is organized into five strict vertical layers to ensure modularity, portability, and clean separation between hardware-specific drivers and portable application logic:
+## 1. Layered Architectural Stack
 
 ```text
-+------------------------------------------------------------------+
-| Layer 5: Applications & VAPPs                                    |
-|   Core Apps (Dialer, Messages, Contacts, Browser, Music)        |
-|   VAPPs (Space Shooter, Brick Breaker, Tetris Retro, Synth)     |
-+------------------------------------------------------------------+
-| Layer 4: Window Manager & Shell                                  |
-|   Screen Navigation Stack | Softkey Routing | Task Pool         |
-|   Fullscreen Viewport Engine | Notification & Settings Drawers   |
-+------------------------------------------------------------------+
-| Layer 3: Graphics & Typography Pipeline                          |
-|   LVGL 9 Embedded Graphics | Declarative Screen Templates       |
-|   Multi-Script Unicode Font Shaper (Devanagari, Cyrillic, Latin) |
-+------------------------------------------------------------------+
-| Layer 2: Operating System Abstraction Layer (OSAL) & Kernel      |
-|   FreeRTOS Kernel | Event Queue | Virtual File System (VFS)      |
-|   NVRAM Storage (CRC16 Protected) | Power Manager                |
-+------------------------------------------------------------------+
-| Layer 1: Hardware Abstraction Layer (HAL)                        |
-|   Display Controller (ILI9225G / SDL2) | GOUDA 2D DMA Blitter   |
-|   Matrix Keypad Driver | Audio DAC Synthesizer | Timer / IRQ     |
-+------------------------------------------------------------------+
++-------------------------------------------------------------------------+
+|                    LAYER 4: NATIVE APPLICATIONS & PORTS                 |
+|  Home | Dialer | Contacts | Messages | Music | Radio | Camera | Files   |
+|  Sys Monitor & Graphs | Notes | Alarm | Snake | Brick | Chip-8 / Ports  |
++-------------------------------------------------------------------------+
+|                  LAYER 3: DIRECT RGB565 UI & SHELL ENGINE               |
+|  sdk/ui/src/: veebha_gfx.c | veebha_ui.c | veebha_widgets.c | panel/T9  |
+|  veebha_db.c (VDB1 CRC32 KV Store) | veebha_shell.c (Agent Shell CLI)   |
++-------------------------------------------------------------------------+
+|                 LAYER 2: CAPABILITY-DRIVEN SDK & HAL                    |
+|  boards/board_config.h (BOARD_HAS_*) | sdk/include/veebha_hal.h         |
+|  veebha_phone.h | veebha_emu_rot.h (Landscape + Key Chords)             |
++-------------------------------------------------------------------------+
+|                  LAYER 1: IN-TREE & OUT-OF-TREE BSPs                    |
+|  boards/simulator/ (SDL2 + TCP 2323) | boards/jio_f320b/ (Linux evdev)  |
+|  External Hardware BSPs via BSP_DIR=... (FreeRTOS / Vendor Drivers)     |
++-------------------------------------------------------------------------+
 ```
 
 ---
 
-## 2. Kernel & Multitasking Model
+## 2. Core Engineering Pillars
 
-VeebhaOS runs on **FreeRTOS v10** configured for preemptive multitasking with a strict tick rate of 1000 Hz:
+### 2.1 Zero-LVGL Direct RGB565 Graphics Engine
+Instead of allocating widget object trees or retaining dynamic CSS-style structures, VeebhaOS v2.0 (adapted from [Flee-Time/SM-B310E](https://github.com/Flee-Time/SM-B310E/)) renders directly into the static 16-bit RGB565 framebuffer:
+* **`g_veebha_framebuffer` (`lcd_fb`)**: `[LCD_WIDTH * LCD_HEIGHT]` 16-bit surface (e.g., 176x220 = 77,440 bytes).
+* **Primitives (`veebha_gfx.c`)**: Rounded cards (`gfx_round`), alpha shading (`gfx_round_alpha`, `gfx_shade`), progress bars (`gfx_bar`), switches (`gfx_switch`), pills (`gfx_pill`), and live sparkline graphs (`gfx_graph`, `gfx_graph_ex`).
+* **Window Stack (`veebha_ui.c`)**: Fixed 16-level `screen_t` stack (`UI_MAX_STACK = 16`) with automatic status strip, softkey bar, fullscreen modes (`UI_MODE_FULL`, `UI_MODE_RAW_KEYS`, `UI_MODE_AWAKE`), and quick-settings overlay (`veebha_panel.c`).
 
-* **Task Prioritization**:
-  * `Priority 4 (Highest)`: Display Refresh & Hardware IRQ Task (handles DMA blit completion and audio streaming).
-  * `Priority 3`: Core GUI & Window Manager Task (processes LVGL rendering and user input events).
-  * `Priority 2`: Telephony & Connectivity Background Task (cellular mock, Bluetooth OBEX/BNEP).
-  * `Priority 1 (Lowest)`: System Idle & Power Management Task (puts CPU into sleep mode when event queues are empty).
+### 2.2 Condition-Driven Capability Flags (`BOARD_HAS_*`)
+All hardware features live behind capability checks in [`boards/board_config.h`](../../boards/board_config.h) (`BOARD_HAS_RTOS_TASKS`, `BOARD_HAS_FATFS`, `BOARD_HAS_HAL_PMD`, `BOARD_HAS_HAL_CALENDAR`, `BOARD_HAS_HAL_CAMERA`, `BOARD_HAS_HAL_FM`, `BOARD_HAS_HAL_BT`, `BOARD_HAS_HAL_USB`, `BOARD_HAS_HAL_SYS_STATS`, `BOARD_HAS_SHELL_HW_DEBUG`). Unsupported paths compile out with zero overhead and zero chip names inside `sdk/`.
 
-* **Zero Dynamic Allocation Rule in Drivers**:
-  * Drivers and core kernel structures are statically allocated or pool-managed.
-  * System memory allocations undergo bounded verification with no heap fragmentation.
+### 2.3 Persistent VDB1 CRC32 Storage (`veebha_db.c`)
+System settings, theme choice, keypad preferences, alarms, and runtime state are stored in the `VDB1` key-value store (`DB_MAX_ITEMS = 48`), protected with IEEE CRC32 checksums and persisted automatically to FatFs (`0:/veebha.db` when `BOARD_HAS_FATFS` is enabled) or `/tmp/veebha_sim.db` on POSIX targets.
 
----
+### 2.4 Strict Zero-Floating-Point Policy
+Embedded MIPS32 and low-power ARMv7 cores typically lack a hardware FPU. Every subsystem in `sdk/ui/` relies strictly on integer math and bit-shifts (`yuv_to_rgb565`, audio progress bars, telemetry scaling, and landscape framebuffer rotators). See [No-FPU Policy](no-fpu-policy.md).
 
-## 3. Graphics Pipeline & Hardware Blitter
-
-* **Display Resolution**: 176 × 220 pixels portrait, 16-bit RGB565 color format (2 bytes per pixel).
-* **Direct DMA Blitting**:
-  * On baremetal hardware (OBTEL B10), the **RDA GOUDA DMA engine** pushes pixels directly from RAM to the ILI9225G LCD without blocking the CPU.
-  * In the simulator, the frame is transferred to an SDL2 streaming texture.
-* **Declarative Template System**:
-  Standard applications construct screens using five reusable declarative templates:
-  1. `tpl_list`: Scrollable vertical menu with icons, titles, and subtexts.
-  2. `tpl_grid`: Multi-column application launcher grid with icon navigation.
-  3. `tpl_dialog`: Modal dialog overlays for confirmation, alerts, and notifications.
-  4. `tpl_editor`: Multi-line text composer with T9 predictive input.
-  5. `tpl_media`: Media playback screen with progress bars and album art.
-
----
-
-## 4. NVRAM & Persistent Storage
-
-User settings, network configurations, paired Bluetooth devices, and call history are stored in a dedicated NVRAM partition protected by CCITT CRC16 checksums:
-
-```c
-typedef struct {
-    uint16_t version;
-    uint16_t crc16;
-    uint8_t  active_language_id;
-    uint8_t  sound_profile;
-    uint8_t  display_brightness;
-    uint8_t  wallpaper_mode;
-    char     wallpaper_path[64];
-    bool     bluetooth_enabled;
-    ...
-} veebha_nvram_store_t;
-```
-
-If the CRC16 fails on boot (e.g. following corruption or initial factory flash), the system safely falls back to factory defaults without crashing.
+### 2.5 Dual-Mode Target Support & Third-Party `ports/`
+* **Bare-Metal RTOS**: Compiles with external hardware BSPs (`BSP_DIR=/path/to/bsp`) running FreeRTOS and DMA LCD controllers.
+* **Linux Kernel / POSIX**: Compiles natively on the Linux Desktop SDL2 Simulator and ARM Linux hardware targets (`boards/jio_f320b/`).
+* **Optional Ported Cores (`ports/`)**: External patches (`gnuboy.patch`, `infones.patch`, `nano_j2me.patch`) integrate open-source emulators and MIDP 2.0 Java ME cleanly without bundling upstream forks.

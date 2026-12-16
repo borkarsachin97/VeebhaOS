@@ -30,17 +30,16 @@ Unlike bare-metal RTOS targets (such as the RDA8809 FreeRTOS port), the JioPhone
 ```text
 +-------------------------------------------------------------+
 |                 VeebhaOS Applications & Shell               |
-|    (Idle Screen, 3x3 Launcher, Dialer, Settings, Games)     |
+|    (Home, 3x3 Launcher, Dialer, Settings, Games, Monitor)   |
 +-------------------------------------------------------------+
-|              LVGL 9 Core Graphics & Window Manager          |
-|                   (240x320 RGB565 Engine)                   |
+|          Direct RGB565 UI Engine & Window Stack             |
+|              (240x320 RGB565 Native Renderer)               |
 +-------------------------------------------------------------+
-|              VeebhaOS OSAL (CONFIG_KERNEL_LINUX)             |
-|   POSIX Mutexes | Monotonic POSIX Clocks | POSIX Event Queue |
+|              VeebhaOS SDK & Capability Layer                |
+|        boards/board_config.h | POSIX Threads & Clocks       |
 +-------------------------------------------------------------+
 |                   JioPhone F320B HAL Drivers                |
-|  hal_display_jio   |   hal_keypad_jio    |  hal_power_jio   |
-|  (WS:9090 / FB)    | (/dev/input/event*) |   (sysfs power)  |
+|   boards/jio_f320b/ (Display WS / FB, evdev, sysfs power)   |
 +-------------------------------------------------------------+
 |                        Linux Kernel                         |
 |        Qualcomm MSM8905 Linux 3.10 / Userspace Runtime      |

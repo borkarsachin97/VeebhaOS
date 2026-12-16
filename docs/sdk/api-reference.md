@@ -1,128 +1,94 @@
 # VeebhaOS Core SDK API Reference
 
-This document provides a concise reference for developers building applications and games on VeebhaOS.
+The VeebhaOS v2.0 SDK provides pure C99 primitives for direct RGB565 graphics, `screen_t` window navigation, keypad handling, list/dialog widgets, CRC32 persistence, telephony, and hardware telemetry.
 
 ---
 
-## 1. Window Manager (`veebha_win_mgr.h`)
+## 1. Screen & Window Stack (`veebha_ui.h`)
 
-### `win_mgr_push`
-Pushes a new screen onto the navigation stack.
+Declared in [`sdk/ui/include/veebha_ui.h`](../../sdk/ui/include/veebha_ui.h).
+
+### `ui_push` / `ui_pop` / `ui_home`
 ```c
-bool win_mgr_push(lv_obj_t *screen,
-                  const char *lsk, softkey_callback_t lsk_cb,
-                  const char *rsk, softkey_callback_t rsk_cb);
+void ui_push(screen_t *s);
+void ui_pop(void);
+void ui_home(void);
 ```
-* **Parameters**:
-  * `screen`: Root LVGL object of the screen to push.
-  * `lsk`: Label for Left Softkey (e.g. `"Select"`, `"Restart"`).
-  * `lsk_cb`: Callback triggered when Left Softkey is pressed.
-  * `rsk`: Label for Right Softkey (e.g. `"Back"`, `"Exit"`).
-  * `rsk_cb`: Callback triggered when Right Softkey is pressed.
-* **Returns**: `true` on success, `false` on failure.
+Pushes a screen onto the 16-level navigation stack (`on_enter`), pops back one screen (`on_exit`), or returns straight to Home.
 
-### `win_mgr_pop`
-Pops the topmost screen from the stack and restores the underlying screen.
+### `ui_redraw` / `ui_screen_mode`
 ```c
-bool win_mgr_pop(void);
+void ui_redraw(void);
+void ui_screen_mode(screen_t *s, unsigned flags);
 ```
+Marks the active screen dirty for the next frame or applies `UI_MODE_FULL`, `UI_MODE_RAW_KEYS`, or `UI_MODE_AWAKE`.
 
-### `win_mgr_get_group`
-Returns the global keypad navigation group.
+### Modal Dialogs & Lists (`veebha_widgets.h` / `veebha_ui.h`)
 ```c
-lv_group_t * win_mgr_get_group(void);
-```
-
-### `win_mgr_set_fullscreen_mode`
-Applies a fullscreen viewport mode to a screen.
-```c
-void win_mgr_set_fullscreen_mode(lv_obj_t *screen, os_fullscreen_mode_t mode, bool show_battery_hud);
-```
-* **Modes**:
-  * `OS_FULLSCREEN_NONE`: Standard 18px top bar + 184px viewport + 20px softkeys.
-  * `OS_FULLSCREEN_PARTIAL`: Hide top bar (200px viewport + 20px softkeys).
-  * `OS_FULLSCREEN_FULL`: Hide both top bar and softkeys (Full 176×220 viewport).
-
----
-
-## 2. Softkeys Subsystem (`veebha_softkeys.h`)
-
-### `softkey_set_actions`
-Updates softkey labels and callbacks for the active screen.
-```c
-void softkey_set_actions(const char *lsk_label, softkey_callback_t lsk_cb,
-                         const char *rsk_label, softkey_callback_t rsk_cb);
-```
-
-### `softkey_bar_create`
-Instantiates a fixed 20px softkey bar widget at the bottom of a container.
-```c
-lv_obj_t * softkey_bar_create(lv_obj_t *parent, const char *lsk_label, const char *rsk_label);
+void ui_toast(const char *msg, uint32_t duration_ms);
+void ui_confirm(const char *title, const char *msg,
+                void (*on_yes)(void *), void *arg);
+void ui_message(const char *title, const char *msg);
+void ui_choose(const char *title, const char **items, int count,
+               int initial, void (*on_pick)(int idx, void *), void *arg);
 ```
 
 ---
 
-## 3. Declarative Templates (`veebha_templates.h`)
+## 2. Direct RGB565 Graphics Primitives (`veebha_gfx.c`)
 
-### `tpl_list_create`
-Creates a standard scrollable menu screen.
+All drawing writes directly into `g_veebha_framebuffer` (`lcd_fb`) using 16-bit RGB565 colors built with `RGB(r, g, b)` or active theme tokens (`C_BG`, `C_CARD`, `C_TEXT`, `C_MUTED`, `C_ACCENT`, `C_OK`, `C_WARN`, `C_ERR`):
+
 ```c
-lv_obj_t * tpl_list_create(const tpl_list_view_t *desc);
-```
-
-### `tpl_dialog_show`
-Displays a modal alert or confirmation dialog.
-```c
-void tpl_dialog_show(const tpl_dialog_desc_t *desc);
-```
-
-### `tpl_grid_create`
-Creates an app launcher grid with D-pad navigation.
-```c
-lv_obj_t * tpl_grid_create(const tpl_grid_view_t *desc);
-```
-
----
-
-## 4. Audio Subsystem (`hal_audio.h`)
-
-### `hal_audio_play_tone`
-Generates a square-wave musical tone on the hardware audio DAC / speaker.
-```c
-void hal_audio_play_tone(uint16_t freq_hz, uint16_t duration_ms);
-```
-* **Parameters**:
-  * `freq_hz`: Tone frequency in Hertz (e.g. `440` for A4).
-  * `duration_ms`: Playback duration in milliseconds.
-
-### `hal_audio_stop_tone`
-Immediately stops tone playback.
-```c
-void hal_audio_stop_tone(void);
+void gfx_fill(int x, int y, int w, int h, uint16_t color);
+void gfx_rect(int x, int y, int w, int h, uint16_t color);
+void gfx_hline(int x, int y, int w, uint16_t color);
+void gfx_line(int x0, int y0, int x1, int y1, uint16_t color);
+void gfx_round(int x, int y, int w, int h, int r, uint16_t color);
+void gfx_round_alpha(int x, int y, int w, int h, int r, uint16_t color, uint8_t alpha);
+void gfx_text(int x, int y, const char *s, uint16_t color, uint8_t font, uint8_t scale);
+int  gfx_text_width(const char *s, uint8_t font, uint8_t scale);
+void gfx_text_centered(int y, const char *s, uint16_t color, uint8_t font, uint8_t scale);
+void gfx_bar(int x, int y, int w, int h, int val, int max, uint16_t fg, uint16_t bg);
+void gfx_graph(int x, int y, int w, int h, const uint16_t *vals, int count,
+               uint16_t max_val, uint16_t line_col, uint16_t bg_col);
 ```
 
 ---
 
-## 5. Storage & NVRAM (`os_nvram.h`)
+## 3. Persistent Config Database (`veebha_db.h`)
 
-### `os_nvram_read`
-Reads persistent settings from flash storage.
+Declared in [`sdk/ui/include/veebha_db.h`](../../sdk/ui/include/veebha_db.h):
+
 ```c
-bool os_nvram_read(void *buffer, size_t size);
+void db_init(void);
+bool db_set_int(const char *key, int32_t val);
+int32_t db_get_int(const char *key, int32_t def);
+bool db_set_str(const char *key, const char *val);
+const char *db_get_str(const char *key, const char *def);
+bool db_del(const char *key);
+bool db_has(const char *key);
 ```
+Persists key-value settings using IEEE CRC32 verification in `VDB1` format (`0:/veebha.db` on FatFs or `/tmp/veebha_sim.db` on POSIX).
 
-### `os_nvram_write`
-Writes persistent settings with automatic CCITT CRC16 verification.
+---
+
+## 4. Hardware Abstraction & Telemetry (`veebha_hal.h`)
+
+Declared in [`sdk/include/veebha_hal.h`](../../sdk/include/veebha_hal.h):
+
 ```c
-bool os_nvram_write(const void *buffer, size_t size);
+void     veebha_hal_get_status(veebha_status_info_t *out);
+uint32_t veebha_hal_status_sig(void);
+uint32_t veebha_hal_prof_ticks(void);
+uint32_t veebha_hal_uptime_ms(void);
+void     veebha_hal_get_sys_metrics(veebha_sys_metrics_t *out);
+void     veebha_hal_fill32(void *dst, uint32_t pattern32, uint32_t size_bytes);
 ```
 
 ---
 
-## 6. Virtual File System (`os_vfs.h`)
+## 5. Telephony & Shell (`veebha_phone.h`, `veebha_shell.h`)
 
-### `vfs_format_size`
-Formats a byte count into a human-readable string using pure integer math (e.g. `"14.2 KB"`, `"4.8 MB"`).
-```c
-void vfs_format_size(uint32_t bytes, char *out_buf, size_t buf_size);
-```
+* **Telephony**: `veebha_phone_dial()`, `veebha_phone_incoming()`, `veebha_phone_answer()`, `veebha_phone_hangup()`, `veebha_sms_add()`.
+* **Agent Shell**: `veebha_shell_register_cmd()` allows boards or apps to register custom CLI commands alongside `shot`, `key`, `open`, `ps`, `peek`, and `poke`.

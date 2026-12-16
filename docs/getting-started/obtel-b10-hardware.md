@@ -1,115 +1,47 @@
-# OBTEL B10 Hardware Bringup & Flashing Guide
+# Hardware Bringup & Flashing Guide (Out-of-Tree Bare-Metal BSP Example)
 
-This document details the hardware architecture, memory layout, toolchain configuration, and flashing instructions for the **OBTEL B10** feature phone.
+Because RDA8809 / Coolsand vendor SDK headers use non-MIT licensing, board-specific FreeRTOS + SoC driver repositories are maintained **out-of-tree** and linked via `BSP_DIR=/path/to/bsp`. See [BSP & Clean-Room Architecture](../architecture/bsp-architecture.md).
 
 ---
 
-## 1. Hardware Specifications
-
-The **OBTEL B10** is a classic form-factor feature phone powered by the RDA Microelectronics (Unisoc) RDA8809 platform.
+## 1. Reference Hardware Target (OBTEL B10 / RDA8809)
 
 | Subsystem | Specification |
 | :--- | :--- |
-| **System-on-Chip (SoC)** | RDA8809 (MIPS32r1 Architecture) |
-| **Clock Frequency** | 312 MHz (Dynamic PLL scaling down to 32 kHz idle) |
-| **Internal RAM** | 8 MB PSRAM (Pseudo-Static RAM) |
-| **Internal Flash** | 4 MB SPI NOR Flash |
-| **Display Panel** | 2.0-inch 176×220 Portrait TFT LCD (ILI9225G controller, RGB565) |
-| **Graphics Accelerator** | RDA GOUDA 2D Hardware DMA Blitter (zero-copy memory-to-LCD) |
-| **Keypad** | 4×5 Hardware Matrix Keypad with D-Pad and Softkeys |
-| **Audio** | Integrated RDA ABB (Analog Baseband) DAC + 8-bit Polyphonic Synthesizer |
-| **Wireless** | 2G Quad-band GSM/GPRS + Bluetooth 2.1+EDR (OBEX, BNEP PAN) |
-| **Storage Expansion** | MicroSD slot (up to 32 GB, SDSC/SDHC via SPI/SDMMC) |
-| **Interface Port** | Micro-USB (CDC ACM Serial, Mass Storage, Flashing) |
+| **SoC** | RDA Microelectronics RDA8809 (MIPS32 4Kc / MIPS16e XCPU) |
+| **Memory** | Internal SRAM (`0x81C0_0000`) + External PSRAM (`0x8200_0000`, 4–8 MB) + SPI NOR Flash |
+| **Display Panel** | 176x220 Portrait TFT LCD (`ILI9225G` over 26 MHz Gouda DMA blitter) |
+| **Keypad & Audio** | Hardware Matrix Keypad, FM Tuner, Camera SPI (`BF30A2`), Stereo Audio Codec + VoC DSP |
+| **Connectivity** | 2G GSM Baseband, Bluetooth, MicroSD (`FatFs` `0:/`), Micro-USB CDC-ACM (`veebha-shell`) |
 
 ---
 
-## 2. Memory Map
+## 2. Building with an External BSP (`BSP_DIR`)
 
-The RDA8809 memory map partitions physical memory across RAM and Flash:
-
-```text
-+-----------------------+ 0x8200_0000 (8 MB PSRAM End)
-|  FreeRTOS Dynamic Pool| (App allocations & VAPP sandbox)
-+-----------------------+ 0x81C0_0000
-|  LVGL Display Pool    | (2.0 MB fenced graphics buffer)
-+-----------------------+ 0x81A0_0000
-|  GOUDA DMA Buffers    | (Ping-Pong LCD scanline buffers)
-+-----------------------+ 0x8180_0000
-|  Kernel BSS & Data    | (OS kernel & driver states)
-+-----------------------+ 0x8100_0000 (RAM Base / Cached KSEG0)
-==============================================================
-+-----------------------+ 0x8040_0000 (4 MB Flash End)
-|  User NVRAM Storage   | (Persistent calibration & preferences)
-+-----------------------+ 0x8038_0000
-|  VAPP Storage Area    | (Preloaded .vapp packages)
-+-----------------------+ 0x8008_0000
-|  VeebhaOS Code (.text)| (Compiled OS firmware binary)
-+-----------------------+ 0x8000_0000 (Flash Base / KSEG0)
-```
-
----
-
-## 3. Toolchain Setup
-
-Building for the OBTEL B10 requires a MIPS baremetal cross-compiler (`mips-elf-gcc` or `mips-mti-elf-gcc`) supporting the MIPS32 Release 1 instruction set.
-
-### Recommended Toolchain
-CoolTools GCC for RDA MIPS:
-* Compiler: `mips-elf-gcc` (GCC 4.4.2 or modern `mips-mti-elf-gcc`)
-* Architecture Flags: `-march=mips32r1 -mabi=32 -EL -mno-shared -mno-abicalls`
-* Optimization Flags: `-O2 -ffunction-sections -fdata-sections -G0`
-
-Verify your compiler is present in your PATH:
-```bash
-mips-elf-gcc --version
-```
-
----
-
-## 4. Building Firmware
-
-To compile the baremetal firmware for OBTEL B10 from the repository root:
+1. Place or clone your hardware BSP repository externally (or inside `boards/obtel_b10/` locally).
+2. *(Optional)* Apply third-party patches in [`ports/`](../../ports/README.md) if your BSP builds optional Game Boy, NES, or Java ME cores.
+3. Compile via the root `Makefile`:
 
 ```bash
-make clean BOARD=obtel_b10
-make BOARD=obtel_b10
+# Example with out-of-tree BSP directory
+make obtel BSP_DIR=/path/to/obtel_b10
 ```
 
-The build system executes the board Makefile in [`boards/obtel_b10/Makefile`](file:///home/vixxkigoli/pm/VeebhaOS/boards/obtel_b10/Makefile) and produces:
-* `build/obtel_b10/veebha_os.elf`: Executable and Linkable Format binary with debug symbols.
-* `build/obtel_b10/veebha_os.bin`: Raw flat binary image ready for flash programming.
-* `build/obtel_b10/disassembly.txt`: Complete assembly disassembly for verification.
+Your BSP's `board_*.h` header selects display dimensions (`176x220`) and enables hardware capability macros (`BOARD_HAS_RTOS_TASKS`, `BOARD_HAS_FATFS`, `BOARD_HAS_HAL_PMD`, `BOARD_HAS_HAL_CALENDAR`, `BOARD_HAS_HAL_SYS_STATS`, `BOARD_HAS_HAL_USB`, `BOARD_HAS_SHELL_HW_DEBUG`, etc.).
 
 ---
 
-## 5. Flashing the OBTEL B10
+## 3. Flashing & Hot-Loading
 
-### Putting the Device into USB Boot Mode
-1. Power off the OBTEL B10 and remove the battery.
-2. Re-insert the battery (do not press the Power button).
-3. Hold the **Center OK** button (or **Center + * key** on some board revisions).
-4. Connect the Micro-USB cable to your PC while holding the key.
-5. Release the key after 2 seconds. The phone will enumerate on USB as an RDA USB Download Device (`1782:4d00`).
+Depending on your BSP target configuration:
 
-### Flashing via CoolWatcher / CoolTools
-```bash
-# Using CoolTools USB Flash Loader CLI:
-coolhost -cmd "load_bin build/obtel_b10/veebha_os.bin 0x80000000"
-coolhost -cmd "reboot"
-```
-
-Once rebooted, the ILI9225G display will initialize and boot directly into the VeebhaOS Standby / Home screen.
-
----
-
-## 6. Live Hardware Photo
-
-This document applies when building with an external OBTEL B10 BSP repository passed via `BSP_DIR=/path/to/bsp` (e.g. `make obtel BSP_DIR=/path/to/veebhaos-bsp-obtel-b10`).
-
-<div align="center">
-
-<img src="../screenshots/veebhaos_hardware_grid.jpg" width="880" alt="VeebhaOS v2.0 Running Live on OBTEL B10" />
-
-</div>
-
+* **Flash / Bootloader Deployment**: Flash the generated binary to external SPI NOR Flash using CoolWatcher / LOD flashing scripts provided with your hardware BSP.
+* **USB Agent Shell Hot-Load (`kload`)**: If your running firmware enables `BOARD_HAS_SHELL_HW_DEBUG`, you can hot-load test images directly into upper PSRAM over USB CDC using [`tools/veebha-shell.py`](../../tools/veebha-shell.py):
+  ```bash
+  python3 tools/veebha-shell.py load build/veebha_os_v2.bin
+  ```
+* **Live Telemetry & Capture**:
+  ```bash
+  python3 tools/veebha-shell.py          # Interactive USB CDC shell (veebha> prompt)
+  python3 tools/veebha-shell.py shot     # Capture 176x220 hardware framebuffer to PNG
+  ```

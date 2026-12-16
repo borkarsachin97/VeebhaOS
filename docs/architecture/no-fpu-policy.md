@@ -69,14 +69,20 @@ int32_t get_sine_scaled(uint8_t angle_64, int32_t amplitude) {
 }
 ```
 
-### Game Physics & Velocity (Space Shooter Example)
-In [`apps/vapps/space_shooter/vapp_space_shooter.c`](file:///home/vixxkigoli/pm/VeebhaOS/apps/vapps/space_shooter/vapp_space_shooter.c), alien wave formation, laser velocity, and particle explosion vectors use scaled integer math:
+### Fixed-Point YUV422 Color Conversion (`sdk/ui/src/veebha_app_camera.c`)
+Rather than calling `float` coefficients (`1.402f * Cr`, `0.34414f * Cb`, etc.), [`sdk/ui/src/veebha_app_camera.c`](../../sdk/ui/src/veebha_app_camera.c) scales fixed-point coefficients by 256 (`>> 8`) and clamps purely in integer arithmetic:
 ```c
-/* Particle explosion with 8 directions */
-static const int8_t DIR_X[8] = { 0,  2,  3,  2,  0, -2, -3, -2 };
-static const int8_t DIR_Y[8] = { -3, -2,  0,  2,  3,  2,  0, -2 };
+static inline uint16_t yuv_to_rgb565(int y, int d, int e)
+{
+    int r = y + ((359 * e) >> 8);
+    int g = y - ((88 * d + 183 * e) >> 8);
+    int b = y + ((454 * d) >> 8);
 
-st->particles[i].x += DIR_X[st->particles[i].dir];
-st->particles[i].y += DIR_Y[st->particles[i].dir];
+    if ((unsigned)r > 255) r = (r < 0) ? 0 : 255;
+    if ((unsigned)g > 255) g = (g < 0) ? 0 : 255;
+    if ((unsigned)b > 255) b = (b < 0) ? 0 : 255;
+
+    return (uint16_t)(((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3));
+}
 ```
-This ensures zero runtime emulation and runs at solid 60 FPS with negligible CPU utilization.
+This ensures zero runtime soft-float overhead and delivers smooth frame rates in the live camera viewfinder, sparkline graphs (`gfx_graph_ex`), audio progress bars, and rotated emulator blitters.

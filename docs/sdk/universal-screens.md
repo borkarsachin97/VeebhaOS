@@ -1,114 +1,53 @@
-# Universal Multi-Screen SDK & Layout Guidelines
+# Universal Multi-Screen & Responsive UI Design
 
-This document outlines the architectural strategy for transitioning VeebhaOS and its SDK from a fixed 176×220 portrait resolution into a **Universal Feature Phone SDK** supporting diverse display panels (128×160, 176×220, 240×320 QVGA, and 320×480 HVGA).
-
----
-
-## 1. Supported Screen Profiles
-
-Feature phones span several standardized screen sizes. The Universal SDK categorizes them into standard profiles:
-
-| Profile | Dimensions | Aspect | Typical Device Class | Columns in Grid | Row Height |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| **Micro (QQVGA)** | 128 × 160 | 4:5 | Ultra-budget 1.44"–1.77" devices | 2 cols | 18 px |
-| **Standard (QCIF+)** | 176 × 220 | 4:5 | Classic 2.0"–2.2" phones (OBTEL B10) | 3 cols | 22 px |
-| **QVGA (Standard)** | 240 × 320 | 3:4 | Premium 2.4"–2.8" 4G VoLTE feature phones | 3 or 4 cols | 28 px |
-| **HVGA (Large)** | 320 × 480 | 2:3 | Touch-and-type or large 3.2" feature devices | 4 cols | 36 px |
+VeebhaOS v2.0 decouples layout logic from fixed screen dimensions so applications adapt cleanly across compact **176x220**, **240x320 QVGA**, or larger portrait panels without LVGL overhead.
 
 ---
 
-## 2. Three-Zone Screen Geometry
+## 1. Display Resolution & Chrome Tokens (`veebha_ui.h`)
 
-VeebhaOS screens are partitioned into three vertical layout zones. To ensure universal compatibility, **hardcoded pixel heights are replaced by dynamic layout tokens**:
-
-```text
-+-------------------------------------------------------+
-| Zone A: Status Bar   (height: CONFIG_STATUS_BAR_H)    |  <-- 14px (Micro), 18px (Standard), 24px (QVGA)
-+-------------------------------------------------------+
-|                                                       |
-| Zone B: Viewport      (lv_pct(100) x flex-grow: 1)   |  <-- Elastic content container
-|                                                       |
-+-------------------------------------------------------+
-| Zone C: Softkey Bar  (height: CONFIG_SOFTKEY_BAR_H)   |  <-- 14px (Micro), 18px (Standard), 24px (QVGA)
-+-------------------------------------------------------+
-```
-
-### Layout Tokens (`boards/board_config.h`)
-```c
-#define CONFIG_DISP_HOR_RES          240
-#define CONFIG_DISP_VER_RES          320
-#define CONFIG_STATUS_BAR_HEIGHT      24
-#define CONFIG_SOFTKEY_BAR_HEIGHT     24
-#define CONFIG_LIST_ROW_HEIGHT        28
-#define CONFIG_GRID_COLS               3
-```
-
----
-
-## 3. Best Practices for Responsive Screen Development
-
-### Rule 1: Never Hardcode Resolution Constants
-❌ **Bad (Broken on QVGA or Micro screens)**:
-```c
-lv_obj_set_size(my_box, 176, 220);
-lv_obj_set_pos(my_label, 10, 180);
-```
-
-✔ **Good (Adapts dynamically to any screen)**:
-```c
-lv_obj_set_size(my_box, lv_pct(100), lv_pct(100));
-lv_obj_align(my_label, LV_ALIGN_BOTTOM_MID, 0, -4);
-```
-
----
-
-### Rule 2: Use Elastic Viewports for App Content
-All screens created via `win_mgr_push()` or custom builders must use `lv_pct(100)` width and `flex-grow: 1`:
+Never hardcode pixel widths like `176` or heights like `220` in UI code. Always derive coordinates from the compile-time layout macros in [`sdk/ui/include/veebha_ui.h`](../../sdk/ui/include/veebha_ui.h):
 
 ```c
-lv_obj_t *content = lv_obj_create(screen);
-lv_obj_set_size(content, lv_pct(100), 0);
-lv_obj_set_flex_grow(content, 1);
+#define LCD_WIDTH    CONFIG_DISP_HOR_RES
+#define LCD_HEIGHT   CONFIG_DISP_VER_RES
+
+#define UI_STATUS_H  16
+#define UI_TITLE_H   18
+#define UI_SOFT_H    20
+#define UI_TOP       (UI_STATUS_H + UI_TITLE_H)       /* 34 px */
+#define UI_BOTTOM    (LCD_HEIGHT - UI_SOFT_H)         /* LCD_HEIGHT - 20 */
+#define UI_CONTENT_H (UI_BOTTOM - UI_TOP)             /* Usable chrome height */
+
+#define UI_PAD       4
+#define UI_ROW_H     22
+#define UI_RADIUS    3
 ```
 
 ---
 
-### Rule 3: Responsive Declarative Templates
+## 2. Relative Coordinate Patterns
 
-1. **`tpl_list`**: Row heights adapt automatically:
-   - Micro (128x160): `height = 18 px`, font Montserrat 10.
-   - Standard (176x220): `height = 22 px`, default font.
-   - QVGA (240x320): `height = 28 px`, font Montserrat 14.
+### Safe Client Area Cards & Progress Bars
+```c
+static void my_screen_draw(screen_t *s) {
+    (void)s;
+    int card_x = UI_PAD;
+    int card_w = LCD_WIDTH - (UI_PAD * 2);
+    int y = UI_TOP + UI_PAD;
 
-2. **`tpl_grid` (App Launcher)**:
-   - Grid columns dynamically adjust based on horizontal resolution:
-   ```c
-   uint8_t cols = (CONFIG_DISP_HOR_RES >= 300) ? 4 : ((CONFIG_DISP_HOR_RES >= 170) ? 3 : 2);
-   ```
+    gfx_round(card_x, y, card_w, 48, UI_RADIUS, C_CARD);
+    gfx_text(card_x + 8, y + 8, "Telemetry Ready", C_TEXT, FONT_BODY, 1);
+    gfx_bar(card_x + 8, y + 28, card_w - 16, 8, 75, 100, C_ACCENT, C_BG);
+}
+```
 
-3. **`tpl_dialog` (Modal Overlays)**:
-   - Card width uses relative percentage padding rather than fixed 150px:
-   ```c
-   lv_obj_set_width(card, CONFIG_DISP_HOR_RES - 20);
-   ```
-
----
-
-## 4. Typography & Font Scaling
-
-VeebhaOS provides resolution-scaled font aliases through `veebha_font_get_default()`:
-
-| Font Role | Micro (128×160) | Standard (176×220) | QVGA (240×320) |
-| :--- | :--- | :--- | :--- |
-| **Small / Captions** | 8 px | 10 px | 12 px |
-| **Regular / List Items** | 10 px | 12 px | 14 px |
-| **Large / Titles** | 12 px | 14 px | 16 px |
-| **Clock Numbers** | 14 px | 18 px | 24 px |
+### Centered Fullscreen Viewports (`UI_MODE_FULL`)
+When drawing pixel-grid arcade boards or rotated emulator buffers, compute margins dynamically from `(LCD_WIDTH - grid_w) / 2` and `(LCD_HEIGHT - grid_h) / 2` (or `UI_TOP` when keeping system chrome visible, as in `sdk/ui/src/veebha_app_snake.c`).
 
 ---
 
-## 5. Migration Roadmap for Full Universal SDK
+## 3. Fonts & Theme Tokens
 
-1. **Phase 1 (Layout Tokens)**: Replace all remaining `176` and `220` numeric literals in `apps/` with `CONFIG_DISP_HOR_RES` and `CONFIG_DISP_VER_RES`.
-2. **Phase 2 (Dynamic Grid & Template Scaling)**: Update `tpl_grid.c` and `tpl_list.c` to compute dimensions from active display properties.
-3. **Phase 3 (Simulator Profile Switcher)**: Allow running the desktop simulator with runtime flags (e.g. `./veebha_sim --res 240x320` or `./veebha_sim --res 128x160`).
+* **Fonts**: `FONT_SMALL` and `FONT_BODY` scale automatically through `gfx_text()`, `gfx_text_width()`, and `gfx_text_centered()`, with UTF-8 Devanagari fallback via `veebha_font_deva.c`.
+* **Theme Palette**: Use semantic theme colors (`C_BG`, `C_CARD`, `C_TEXT`, `C_MUTED`, `C_ACCENT`, `C_OK`, `C_WARN`, `C_ERR`) instead of raw hex values so all screens support **Dark Amber**, **Dark Cyan**, **OLED Black**, and **High Contrast B&W** automatically.

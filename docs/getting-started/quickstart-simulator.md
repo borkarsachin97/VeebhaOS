@@ -1,99 +1,84 @@
 # Desktop Simulator Quickstart Guide
 
-This guide covers building, running, and debugging VeebhaOS on desktop environments using the SDL2 simulator.
+This guide covers building, running, and testing **VeebhaOS v2.0** on desktop environments using the native SDL2 Direct-RGB565 simulator (`boards/simulator/sim_ui_main.c`).
 
 ---
 
 ## 1. Prerequisites
 
-The VeebhaOS desktop simulator requires a C99 compiler, CMake, and the SDL2 development libraries.
+The VeebhaOS desktop simulator requires GCC/Clang, `make`, and the SDL2 development libraries.
 
-### Debian / Ubuntu / Linux Mint
+### Debian / Ubuntu / Linux Mint / WSL
 ```bash
 sudo apt update
-sudo apt install -y build-essential cmake libsdl2-dev
+sudo apt install -y build-essential libsdl2-dev python3
 ```
 
 ### Fedora / RHEL
 ```bash
-sudo dnf install -y gcc cmake make SDL2-devel
+sudo dnf install -y gcc make SDL2-devel python3
 ```
 
 ### Arch Linux / Manjaro
 ```bash
-sudo pacman -S --needed base-devel cmake sdl2
+sudo pacman -S --needed base-devel sdl2 python
 ```
 
 ### macOS (Homebrew)
 ```bash
-brew install cmake sdl2
+brew install sdl2 python3
 ```
 
 ---
 
-## 2. Building the Simulator
+## 2. Building & Launching the Simulator
 
-### Fast Build via Makefile
-The root `Makefile` provides convenient helper commands:
 ```bash
-# Build binary (build/veebha_os)
+# Build native SDL2 binary (build/veebha_ui_sim)
 make build
 
-# Build and launch simulator immediately
+# Build and launch SDL2 simulator window + TCP Agent Shell on 127.0.0.1:2323
 make sim
-```
 
-### Manual Build via CMake
-If you prefer building directly with CMake:
-```bash
-cmake -B build -S . -DBOARD=simulator
-cmake --build build -j$(nproc)
-./build/veebha_os
+# Run headless server mode (no SDL window, TCP 2323 shell only)
+./build/veebha_ui_sim --server
 ```
 
 ---
 
-## 3. Simulator Features & Keypad Controls
+## 3. Simulator Keypad Controls
 
-The simulator opens a 176×220 portrait window (scaled smoothly on high-DPI displays) and routes PC keyboard input to the hardware keypad driver.
-
-### Keypad Mapping Table
+The simulator opens a 2x-scaled 176x220 portrait window and maps PC keyboard keys directly to `key_event_t` values (`map_sdl_key` in `boards/simulator/sim_ui_main.c`):
 
 | Feature Phone Key | PC Key | Description |
 | :--- | :--- | :--- |
-| **D-Pad Up** | `Up Arrow` / `Keypad 8` | Move focus upward / game move up |
-| **D-Pad Down** | `Down Arrow` / `Keypad 2` | Move focus downward / game move down |
-| **D-Pad Left** | `Left Arrow` / `Keypad 4` | Move left / previous item / game move left |
-| **D-Pad Right** | `Right Arrow` / `Keypad 6` | Move right / next item / game move right |
-| **OK / Enter** | `Enter` / `Space` / `Keypad 5` | Confirm selection / fire weapon / rotate |
-| **Left Softkey (LSK)** | `Left Alt` / `F1` | Trigger action displayed above left softkey |
-| **Right Softkey (RSK)**| `Right Alt` / `F2` / `Escape`| Trigger action displayed above right softkey (Back/Exit)|
-| **Numeric 0–9** | Top row `0`–`9` / Numpad | Digit input, T9 text entry, speed dial |
-| **Star Key (\*)** | `*` / `Keypad *` | Hold (600ms): Multitasking Task Switcher |
-| **Pound Key (#)** | `#` / `Shift+3` | Toggle T9 text entry mode |
-| **Call Key (Green)** | `C` | Short: Open dialer / Hold (600ms): Quick Settings Drawer |
-| **End Key (Red)** | `E` | Minimize active app / Return to Home screen |
-
-### Mock Hardware IRQs (Simulator Only)
-* **F5**: Simulate incoming cellular phone call.
-* **F6**: Simulate incoming SMS text message.
-* **F7**: Simulate MicroSD card hotplug insertion/removal.
+| **D-Pad Up / Down / Left / Right** | Arrow Keys | Directional focus & game controls |
+| **OK / Center (`KEY_CENTER`)** | `Enter` / `Space` / Numpad `Enter` | Select item / primary confirm |
+| **Left Softkey (`KEY_LSOFT`)** | `Left Alt` / `F1` / `[` | Action above Left Softkey |
+| **Right Softkey (`KEY_RSOFT`)** | `Right Alt` / `F2` / `]` / `Backspace` / `Delete` | Action above Right Softkey (Back / Exit) |
+| **Dial Key (`KEY_DIAL`)** | `C` | Call / Dialer / Long-press Quick Settings |
+| **End / Power Key (`KEY_END`)** | `E` / `P` / `Escape` / `End` | Return Home / Pause overlay in J2ME |
+| **Numeric `0`–`9`** | Top row `0`–`9` or Numpad `0`–`9` | Digit entry, T9 input, game controls |
+| **Star (`*`) / Hash (`#`)** | `*` / `#` | Hold `*`: lock/switcher; `#`: T9 input mode |
 
 ---
 
-## 4. Running Automated Tests
+## 4. Automated Test & Sanitizer Verification
 
-VeebhaOS includes an automated verification runner built directly into the binary:
+VeebhaOS includes an automated headless UI & Agent Shell verification mode (`--test`):
 
 ```bash
-# Run headless automated test suite
+# Build & run automated test suite (Home, 3x3 Launcher, Quick Panel, Games, Monitor, DB, Shell shot)
 make test
-```
-The test suite executes 60 phases across 1096 frames verifying typography, i18n, NVRAM persistence, window navigation, and 60 FPS arcade games.
 
-### Memory Verification with AddressSanitizer
-To verify that no memory leaks, use-after-free, or buffer overflows exist:
-```bash
+# Build & run with AddressSanitizer + UndefinedBehaviorSanitizer
 make asan
 ```
-This compiles with `-fsanitize=address,undefined` and executes the full verification suite.
+
+### Connecting the Remote Shell Client
+While `make sim` or `./build/veebha_ui_sim --server` is running:
+```bash
+python3 tools/veebha-shell.py shot /tmp/frame.png
+python3 tools/veebha-shell.py key down center
+python3 tools/veebha-shell.py cmd ps
+```
