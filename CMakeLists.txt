@@ -13,9 +13,18 @@ option(ENABLE_ASAN "Enable AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
 add_compile_options(-Wall -Wextra -pedantic -g)
 
 if(BOARD STREQUAL "simulator")
-    add_definitions(-DCONFIG_SIMULATOR=1)
+    add_definitions(-DCONFIG_BOARD_SIMULATOR=1)
+    set(VEEBHA_BOARD_SOURCES
+        boards/simulator/board_info.c
+        boards/simulator/sim_ui_main.c
+    )
 elseif(BOARD STREQUAL "jio_f320b")
     add_definitions(-DCONFIG_BOARD_JIO_F320B=1 -DCONFIG_KERNEL_LINUX=1)
+    set(VEEBHA_BOARD_SOURCES
+        boards/jio_f320b/board_info.c
+        boards/jio_f320b/jio_evdev.c
+        boards/jio_f320b/jio_main.c
+    )
 elseif(BOARD STREQUAL "obtel_b10")
     add_definitions(-DCONFIG_BOARD_OBTEL_B10=1)
 endif()
@@ -37,8 +46,7 @@ endif()
 
 # VeebhaOS v2.0 Native Direct-Framebuffer UI Engine (Zero LVGL, Strict Zero-FPU)
 set(VEEBHA_V2_SOURCES
-    boards/simulator/board_info.c
-    boards/simulator/sim_ui_main.c
+    ${VEEBHA_BOARD_SOURCES}
     sdk/ui/src/veebha_ui.c
     sdk/ui/src/veebha_gfx.c
     sdk/ui/src/veebha_font_montserrat.c

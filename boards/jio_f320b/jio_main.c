@@ -1,104 +1,215 @@
 /*
  * VeebhaOS - Embedded Operating System for Feature Phones
  *
- * Board Entrypoint: Reliance JioPhone F320B (Linux Kernel)
+ * Board Entrypoint: Reliance JioPhone F320B (Linux Kernel, v2.0 Direct RGB565)
+ * Presents g_veebha_framebuffer to /dev/graphics/fb0 (or /dev/fb0),
+ * polls matrix_keypad + qpnp_pon evdev nodes, and hosts TCP Agent Shell :2323.
  *
  * SPDX-License-Identifier: MIT
  */
 
-#include "lvgl.h"
-#include "boards/board_config.h"
-#include "drivers/hal_display.h"
-#include "drivers/hal_input.h"
-#include "sdk/hal/hal_display.h"
-#include "sdk/hal/hal_keypad.h"
-#include "sdk/hal/hal_power.h"
-#include "sdk/hal/hal_audio.h"
-#include "sdk/core/os_kernel.h"
-#include "veebha_win_mgr.h"
-#include "veebha_templates.h"
-#include "veebha_softkeys.h"
-#include "veebha_overlays.h"
-#include "veebha_status_bar.h"
-#include "veebha_t9.h"
-#include "veebha_theme.h"
-#include "veebha_log.h"
-#include "veebha_event.h"
-#include "veebha_irq.h"
-#include "sdk/text/font_fallback.h"
-#include "apps/common/mock_telephony.h"
-#include "apps/home/app_idle.h"
-#include "apps/home/app_launcher.h"
-#include "apps/dialer/app_dialer.h"
-#include "apps/contacts/app_contacts.h"
-#include "apps/messages/app_messages.h"
-#include "apps/calllogs/app_calllogs.h"
-#include "apps/settings/app_settings.h"
-#include "apps/music/app_music.h"
-#include "apps/files/app_files.h"
-#include "apps/calendar/app_calendar.h"
-#include "apps/tools/app_tools.h"
-#include "apps/tools/app_calc.h"
-#include "apps/tools/app_stopwatch.h"
-#include "apps/tools/app_alarm.h"
-#include "apps/tools/app_textread.h"
-#include "apps/game/app_game.h"
-#include "apps/gallery/app_gallery.h"
-#include "apps/recorder/app_recorder.h"
-#include "apps/overlays/boot_screen.h"
-#include "apps/overlays/screen_saver.h"
-#include "apps/overlays/usb_select.h"
-#include "apps/settings/app_bt.h"
-#include "apps/settings/app_bt_scan.h"
-#include "apps/settings/app_tethering.h"
-#include "apps/telephony/app_incall.h"
-#include "veebha_connectivity.h"
-#include "veebha_live_pill.h"
-#include "boards/board_info.h"
-#include "drivers/mock/mock_connectivity.h"
-#include "app_registry.h"
-#include "sdk/vfs/os_vfs.h"
-#include "sdk/storage/os_nvram.h"
-#include "sdk/core/wallpaper.h"
-#include "sdk/include/veebha_i18n.h"
-#include "sdk/text/indic_shaper.h"
-#include "sdk/text/font_fallback.h"
-#include "sdk/include/veebha_vapp.h"
-#include "sdk/core/vapp_loader.h"
-#include "apps/tools/app_funzone.h"
-#include "apps/browser/app_browser.h"
-
 #include <stdio.h>
-#include <stdbool.h>
 #include <stdlib.h>
 #include <string.h>
-#include <unistd.h>
+#include <stdbool.h>
 #include <signal.h>
-#include <time.h>
-#include <pthread.h>
+#include <unistd.h>
+#include <fcntl.h>
+#include <errno.h>
+#include <sys/ioctl.h>
+#include <sys/mman.h>
+#include <sys/socket.h>
+#include <netinet/in.h>
+#include <linux/fb.h>
 
-#define TAG "JIO_MAIN"
+#include "boards/board_config.h"
+#include "sdk/include/veebha_hal.h"
+#include "sdk/include/veebha_version.h"
+#include "sdk/ui/include/veebha_ui.h"
+#include "sdk/ui/include/veebha_shell.h"
 
-static lv_group_t *g_keypad_group = NULL;
-static volatile bool s_running = true;
+extern screen_t *veebha_home_get_screen(void);
+
+static volatile sig_atomic_t s_running = 1;
+static int       s_fb_fd      = -1;
+static uint16_t *s_fb_mmap    = NULL;
+static size_t    s_fb_map_len = 0;
+static struct fb_var_screeninfo s_fb_vinfo;
+
+static int s_keypad_fd = -1;
+static int s_pon_fd    = -1;
+static int s_listen_fd = -1;
+static int s_client_fd = -1;
 
 static void sigint_handler(int sig)
 {
     (void)sig;
-    s_running = false;
+    s_running = 0;
 }
 
-static uint32_t linux_tick_get(void)
+static uint8_t map_jio_evdev_key(uint16_t code)
 {
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    return (uint32_t)(ts.tv_sec * 1000 + ts.tv_nsec / 1000000);
+    switch (code) {
+    case 103: return KEY_UP;
+    case 108: return KEY_DOWN;
+    case 105: return KEY_LEFT;
+    case 106: return KEY_RIGHT;
+    case 352:
+    case 28:  return KEY_CENTER;
+    case 139:
+    case 228:
+    case 183: return KEY_LSOFT;
+    case 158:
+    case 229:
+    case 184:
+    case 14:  return KEY_RSOFT;
+    case 231:
+    case 169: return KEY_DIAL;
+    case 116: return KEY_END;
+    case 2:   return KEY_1;
+    case 3:   return KEY_2;
+    case 4:   return KEY_3;
+    case 5:   return KEY_4;
+    case 6:   return KEY_5;
+    case 7:   return KEY_6;
+    case 8:   return KEY_7;
+    case 9:   return KEY_8;
+    case 10:  return KEY_9;
+    case 11:  return KEY_0;
+    case 522: return KEY_STAR;
+    case 523: return KEY_HASH;
+    default:  return 0;
+    }
+}
+
+static void jio_fb_init(void)
+{
+    const char *fb_nodes[] = { "/dev/graphics/fb0", "/dev/fb0", NULL };
+    for (int i = 0; fb_nodes[i]; i++) {
+        int fd = open(fb_nodes[i], O_RDWR);
+        if (fd < 0) continue;
+
+        struct fb_fix_screeninfo finfo;
+        if (ioctl(fd, FBIOGET_VSCREENINFO, &s_fb_vinfo) == 0 &&
+            ioctl(fd, FBIOGET_FSCREENINFO, &finfo) == 0 &&
+            finfo.smem_len > 0) {
+            void *p = mmap(NULL, finfo.smem_len, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+            if (p != MAP_FAILED) {
+                s_fb_fd = fd;
+                s_fb_mmap = (uint16_t *)p;
+                s_fb_map_len = finfo.smem_len;
+                printf("[JIO_FB] Mapped %s (%ux%u, %ubpp)\n",
+                       fb_nodes[i], s_fb_vinfo.xres, s_fb_vinfo.yres, s_fb_vinfo.bits_per_pixel);
+                return;
+            }
+        }
+        close(fd);
+    }
+    printf("[JIO_FB] Headless mode (no writable Linux fb0 mapped)\n");
+}
+
+static void jio_fb_present(void)
+{
+    if (!s_fb_mmap) return;
+    if (s_fb_vinfo.bits_per_pixel == 16 && s_fb_vinfo.xres >= (uint32_t)LCD_WIDTH &&
+        s_fb_vinfo.yres >= (uint32_t)LCD_HEIGHT) {
+        if (s_fb_vinfo.xres == (uint32_t)LCD_WIDTH) {
+            memcpy(s_fb_mmap, lcd_fb, sizeof(lcd_fb));
+        } else {
+            for (int y = 0; y < LCD_HEIGHT; y++) {
+                memcpy(s_fb_mmap + (size_t)y * s_fb_vinfo.xres,
+                       lcd_fb + (size_t)y * LCD_WIDTH,
+                       (size_t)LCD_WIDTH * sizeof(uint16_t));
+            }
+        }
+    }
+}
+
+extern int jio_evdev_read_key(int fd, uint16_t *code, int32_t *val);
+
+static void jio_evdev_poll(uint32_t now_ms)
+{
+    int fds[2] = { s_keypad_fd, s_pon_fd };
+    uint16_t code = 0;
+    int32_t  val  = 0;
+    for (int i = 0; i < 2; i++) {
+        while (jio_evdev_read_key(fds[i], &code, &val)) {
+            uint8_t k = map_jio_evdev_key(code);
+            if (k) {
+                key_event_t kev = { .code = k, .down = (uint8_t)(val != 0), .time = now_ms };
+                ui_handle_key(&kev);
+            }
+        }
+    }
+}
+
+static void jio_tcp_out(const uint8_t *buf, size_t len, void *ctx)
+{
+    int fd = *(int *)ctx;
+    if (fd < 0 || len == 0) return;
+    size_t sent = 0;
+    while (sent < len) {
+        ssize_t n = send(fd, buf + sent, len - sent, MSG_NOSIGNAL);
+        if (n <= 0) break;
+        sent += (size_t)n;
+    }
+}
+
+static void jio_shell_init_tcp(uint16_t port)
+{
+    s_listen_fd = socket(AF_INET, SOCK_STREAM, 0);
+    if (s_listen_fd < 0) return;
+    int opt = 1;
+    setsockopt(s_listen_fd, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt));
+    fcntl(s_listen_fd, F_SETFL, fcntl(s_listen_fd, F_GETFL, 0) | O_NONBLOCK);
+
+    struct sockaddr_in addr;
+    memset(&addr, 0, sizeof(addr));
+    addr.sin_family = AF_INET;
+    addr.sin_addr.s_addr = htonl(INADDR_ANY);
+    addr.sin_port = htons(port);
+
+    if (bind(s_listen_fd, (struct sockaddr *)&addr, sizeof(addr)) < 0 ||
+        listen(s_listen_fd, 2) < 0) {
+        close(s_listen_fd);
+        s_listen_fd = -1;
+        return;
+    }
+    printf("[JIO] Agent Debug Shell listening on TCP :%u\n", port);
+}
+
+static void jio_shell_poll_tcp(void)
+{
+    if (s_listen_fd < 0) return;
+    if (s_client_fd < 0) {
+        struct sockaddr_in cli;
+        socklen_t clen = sizeof(cli);
+        int fd = accept(s_listen_fd, (struct sockaddr *)&cli, &clen);
+        if (fd >= 0) {
+            fcntl(fd, F_SETFL, fcntl(fd, F_GETFL, 0) | O_NONBLOCK);
+            s_client_fd = fd;
+        }
+    }
+    if (s_client_fd >= 0) {
+        uint8_t rx[128];
+        ssize_t n = recv(s_client_fd, rx, sizeof(rx), 0);
+        if (n > 0) {
+            for (ssize_t i = 0; i < n; i++) {
+                veebha_shell_feed_byte(rx[i], jio_tcp_out, &s_client_fd);
+            }
+        } else if (n == 0) {
+            close(s_client_fd);
+            s_client_fd = -1;
+        }
+    }
 }
 
 int main(int argc, char **argv)
 {
-    (void)argc;
-    (void)argv;
+    bool self_test = false;
+    for (int i = 1; i < argc; i++) {
+        if (strcmp(argv[i], "--test") == 0) self_test = true;
+    }
 
     signal(SIGINT, sigint_handler);
     signal(SIGTERM, sigint_handler);
@@ -107,92 +218,42 @@ int main(int argc, char **argv)
 
     printf("========================================================\n");
     printf("  VeebhaOS v%s - %s\n", VEEBHA_OS_VERSION, CONFIG_BOARD_NAME);
-    printf("  Author: %s | Target: %s\n", VEEBHA_BUILD_AUTHOR, CONFIG_BOARD_NAME);
-    printf("  Display: %ux%u px (16-bit RGB565) | Kernel: Linux\n",
-           CONFIG_DISP_HOR_RES, CONFIG_DISP_VER_RES);
+    printf("  Display: %dx%d RGB565 | Kernel: Linux ARMv7\n", LCD_WIDTH, LCD_HEIGHT);
     printf("========================================================\n");
 
-    /* 1. Core Kernel OSAL & Event Queue */
-    os_kernel_init();
-    os_event_init();
-    os_irq_init();
+    veebha_shell_init();
+    ui_push(veebha_home_get_screen());
 
-    /* 2. Initialize LVGL 9 Core Graphics Library */
-    lv_init();
-    lv_tick_set_cb(linux_tick_get);
-    veebha_fonts_init();
-
-    /* 3. Initialize Hardware Drivers */
-    if (!hal_display_init()) {
-        fprintf(stderr, "[FATAL] Failed to initialize Jio display driver!\n");
-        return 1;
+    if (self_test) {
+        ui_run_frame();
+        key_event_t ev = { .code = KEY_CENTER, .down = 1, .time = 100 };
+        ui_handle_key(&ev);
+        ui_run_frame();
+        printf("[JIO] Headless v2 UI smoke test passed (%dx%d)\n", LCD_WIDTH, LCD_HEIGHT);
+        return 0;
     }
 
-    if (!hal_input_init()) {
-        fprintf(stderr, "[FATAL] Failed to initialize Jio keypad driver!\n");
-        return 1;
-    }
+    jio_fb_init();
+    s_keypad_fd = open("/dev/input/event1", O_RDONLY | O_NONBLOCK);
+    s_pon_fd    = open("/dev/input/event0", O_RDONLY | O_NONBLOCK);
+    jio_shell_init_tcp(2323);
 
-    hal_power_init();
-    hal_audio_init();
-
-    /* 4. Setup Keypad Navigation Group & Window Manager */
-    g_keypad_group = lv_group_create();
-    lv_group_set_default(g_keypad_group);
-    lv_indev_set_group(hal_input_get_lv_indev(), g_keypad_group);
-
-    win_mgr_init(g_keypad_group);
-
-    /* 5. Initialize Core Subsystems & Applications */
-    os_nvram_init();
-    app_settings_init();
-    os_app_registry_init();
-    vfs_init();
-    app_files_init();
-    app_music_init();
-    app_calendar_init();
-    app_tools_init();
-    app_stopwatch_init();
-    app_alarm_init();
-    app_textread_init();
-    app_game_init();
-    app_gallery_init();
-    app_recorder_init();
-    screen_saver_init();
-    mock_connectivity_init();
-    app_bt_init();
-
-    /* Launch Home Screen (Idle) */
-    boot_screen_start(app_idle_open);
-
-    printf("[JIO_MAIN] VeebhaOS started successfully on JioPhone F320B!\n");
-
-    /* 6. Main Presentation & Event Dispatch Loop */
     while (s_running) {
-        /* Poll keypad long-press timer */
-        hal_input_poll();
-
-        os_lvgl_lock();
-
-        /* Drain and dispatch system events (calls, SMS, battery) */
-        os_event_t evt;
-        while (os_event_poll(&evt)) {
-            os_dispatch_system_event(&evt);
+        uint32_t now_ms = veebha_hal_uptime_ms();
+        jio_evdev_poll(now_ms);
+        jio_shell_poll_tcp();
+        if (ui_need_frame(now_ms)) {
+            ui_run_frame();
+            jio_fb_present();
         }
-
-        /* Run LVGL timers and render updates */
-        uint32_t sleep_ms = lv_timer_handler();
-        os_lvgl_unlock();
-
-        if (sleep_ms < 5) sleep_ms = 5;
-        if (sleep_ms > 33) sleep_ms = 33;
-
-        usleep(sleep_ms * 1000);
+        usleep(16000);
     }
 
-    printf("[JIO_MAIN] Shutting down VeebhaOS...\n");
-    hal_input_deinit();
-    hal_display_deinit();
-
+    if (s_client_fd >= 0) close(s_client_fd);
+    if (s_listen_fd >= 0) close(s_listen_fd);
+    if (s_keypad_fd >= 0) close(s_keypad_fd);
+    if (s_pon_fd >= 0) close(s_pon_fd);
+    if (s_fb_mmap && s_fb_mmap != MAP_FAILED) munmap(s_fb_mmap, s_fb_map_len);
+    if (s_fb_fd >= 0) close(s_fb_fd);
     return 0;
 }
