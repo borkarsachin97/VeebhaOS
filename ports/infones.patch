@@ -1,0 +1,1328 @@
+diff -ruN a/InfoNES.cpp b/InfoNES.cpp
+--- a/InfoNES.cpp	2026-12-16 16:49:41.435776365 +0530
++++ b/InfoNES.cpp	2026-12-16 00:15:52.642682989 +0530
+@@ -46,7 +46,9 @@
+ /*-------------------------------------------------------------------*/
+ 
+ /* RAM */
++#ifndef CONFIG_BOARD_OBTEL_B10
+ BYTE RAM[ RAM_SIZE ];
++#endif
+ 
+ /* SRAM */
+ BYTE SRAM[ SRAM_SIZE ];
+@@ -58,17 +60,16 @@
+ BYTE *SRAMBANK;
+ 
+ /* ROM BANK ( 8Kb * 4 ) */
+-BYTE *ROMBANK0;
+-BYTE *ROMBANK1;
+-BYTE *ROMBANK2;
+-BYTE *ROMBANK3;
++BYTE *ROMBANK[ 4 ];
+ 
+ /*-------------------------------------------------------------------*/
+ /*  PPU resources                                                    */
+ /*-------------------------------------------------------------------*/
+ 
+ /* PPU RAM */
++#ifndef CONFIG_BOARD_OBTEL_B10
+ BYTE PPURAM[ PPURAM_SIZE ];
++#endif
+ 
+ /* VROM */
+ BYTE *VROM;
+@@ -77,7 +78,9 @@
+ BYTE *PPUBANK[ 16 ];
+ 
+ /* Sprite RAM */
++#ifndef CONFIG_BOARD_OBTEL_B10
+ BYTE SPRRAM[ SPRRAM_SIZE ];
++#endif
+ 
+ /* PPU Register */
+ BYTE PPU_R0;
+@@ -115,7 +118,7 @@
+ WORD PPU_Scanline;
+ 
+ /* Scanline Table */
+-BYTE PPU_ScanTable[ 263 ];
++BYTE PPU_ScanTable[ 313 ];
+ 
+ /* Name Table Bank */
+ BYTE PPU_NameTableBank;
+@@ -159,7 +162,14 @@
+ WORD *WorkFrame;
+ WORD WorkFrameIdx;
+ #else
+-WORD WorkFrame[ NES_DISP_WIDTH * NES_DISP_HEIGHT ];
++#ifdef CONFIG_BOARD_OBTEL_B10
++static WORD (*const LineBuf)[ NES_DISP_WIDTH ] = (WORD (*)[ NES_DISP_WIDTH ])0x81C06100;
++#else
++static WORD LineBuf[ 2 ][ NES_DISP_WIDTH ] __attribute__(( aligned( 32 ) ));
++#endif
++void InfoNES_LineDone( int nLine, WORD *pLine );
++int InfoNES_LineFirst = 0, InfoNES_LineCount = NES_DISP_HEIGHT;
++int InfoNES_ScanEnd = 262;
+ #endif
+ 
+ /* Character Buffer */
+@@ -169,7 +179,9 @@
+ BYTE ChrBufUpdate;
+ 
+ /* Palette Table */
++#ifndef CONFIG_BOARD_OBTEL_B10
+ WORD PalTable[ 32 ];
++#endif
+ 
+ /* Table for Mirroring */
+ BYTE PPU_MirrorTable[][ 4 ] =
+@@ -219,6 +231,7 @@
+ void (*MapperHSync)();
+ /* Callback at PPU read/write */
+ void (*MapperPPU)( WORD wAddr );
++void Map0_PPU( WORD wAddr );
+ /* Callback at Rendering Screen 1:BG, 0:Sprite */
+ void (*MapperRenderScreen)( BYTE byMode );
+ 
+@@ -260,7 +273,7 @@
+   K6502_Init();
+ 
+   // Initialize Scanline Table
+-  for ( nIdx = 0; nIdx < 263; ++nIdx )
++  for ( nIdx = 0; nIdx < 313; ++nIdx )
+   {
+     if ( nIdx < SCAN_ON_SCREEN_START )
+       PPU_ScanTable[ nIdx ] = SCAN_ON_SCREEN;
+@@ -384,8 +397,9 @@
+   /*  Initialize resources                                             */
+   /*-------------------------------------------------------------------*/
+ 
+-  // Clear RAM
+-  InfoNES_MemorySet( RAM, 0, sizeof RAM );
++  // Clear RAM & SPRRAM
++  InfoNES_MemorySet( RAM, 0, RAM_SIZE );
++  InfoNES_MemorySet( SPRRAM, 0, SPRRAM_SIZE );
+ 
+   // Reset frame skip and frame count
+   FrameSkip = 0;
+@@ -467,8 +481,8 @@
+   int nPage;
+ 
+   // Clear PPU and Sprite Memory
+-  InfoNES_MemorySet( PPURAM, 0, sizeof PPURAM );
+-  InfoNES_MemorySet( SPRRAM, 0, sizeof SPRRAM );
++  InfoNES_MemorySet( PPURAM, 0, PPURAM_SIZE );
++  InfoNES_MemorySet( SPRRAM, 0, SPRRAM_SIZE );
+ 
+   // Reset PPU Register
+   PPU_R0 = PPU_R1 = PPU_R2 = PPU_R3 = PPU_R7 = 0;
+@@ -546,6 +560,20 @@
+ /*              InfoNES_Main() : The main loop of InfoNES            */
+ /*                                                                   */
+ /*===================================================================*/
++#ifdef CONFIG_BOARD_OBTEL_B10
++extern "C" unsigned int timer_get_ticks(void);
++volatile unsigned int g_nes_prof_k_us = 0;
++volatile unsigned int g_nes_prof_d_us = 0;
++volatile unsigned int g_nes_prof_l_us = 0;
++volatile unsigned int g_nes_prof_tot_us = 0;
++static unsigned int s_prof_k_ticks = 0, s_prof_d_ticks = 0, s_prof_l_ticks = 0, s_prof_f_t0 = 0;
++static unsigned char s_prof_div = 0;
++static bool s_prof_active = false;
++static bool s_prof_ready = false;
++#endif
++static BYTE s_vis_spr_off[ 64 ];
++static int  s_vis_spr_cnt = 0;
++
+ void InfoNES_Main()
+ {
+ /*
+@@ -580,7 +608,13 @@
+ /*              InfoNES_Cycle() : The loop of emulation              */
+ /*                                                                   */
+ /*===================================================================*/
+-void InfoNES_Cycle()
++#ifdef CONFIG_BOARD_OBTEL_B10
++#define INFONES_ISRAM_TEXT __attribute__((section(".isram_text")))
++#else
++#define INFONES_ISRAM_TEXT
++#endif
++
++void INFONES_ISRAM_TEXT InfoNES_Cycle()
+ {
+ /*
+  *  The loop of emulation
+@@ -622,7 +656,13 @@
+     else
+     {
+       // Execute instructions
++#ifdef CONFIG_BOARD_OBTEL_B10
++      unsigned int tk0 = s_prof_active ? timer_get_ticks() : 0;
++#endif
+       K6502_Step( STEP_PER_SCANLINE );
++#ifdef CONFIG_BOARD_OBTEL_B10
++      if ( s_prof_active ) s_prof_k_ticks += timer_get_ticks() - tk0;
++#endif
+     }
+ 
+     // Frame IRQ in H-Sync
+@@ -631,7 +671,7 @@
+     {
+       FrameStep %= STEP_PER_FRAME;
+       IRQ_REQ;
+-      APU_Reg[ 0x4015 ] |= 0x40;
++      APU_Reg[ 0x15 ] |= 0x40;
+     }
+ 
+     // A mapper function in H-Sync
+@@ -651,7 +691,7 @@
+ /*              InfoNES_HSync() : A function in H-Sync               */
+ /*                                                                   */
+ /*===================================================================*/
+-int InfoNES_HSync()
++int INFONES_ISRAM_TEXT InfoNES_HSync()
+ {
+ /*
+  *  A function in H-Sync
+@@ -665,9 +705,22 @@
+   /*  Render a scanline                                                */
+   /*-------------------------------------------------------------------*/
+   if ( FrameCnt == 0 &&
+-       PPU_ScanTable[ PPU_Scanline ] == SCAN_ON_SCREEN )
++       PPU_ScanTable[ PPU_Scanline ] == SCAN_ON_SCREEN &&
++       (unsigned)( PPU_Scanline - InfoNES_LineFirst ) < (unsigned)InfoNES_LineCount &&
++       ( MapperPPU != Map0_PPU || InfoNES_IsScanlineVisible( PPU_Scanline ) ) )
+   {
++#ifdef CONFIG_BOARD_OBTEL_B10
++    unsigned int td0 = s_prof_active ? timer_get_ticks() : 0;
++#endif
+     InfoNES_DrawLine();
++#ifdef CONFIG_BOARD_OBTEL_B10
++    unsigned int td1 = s_prof_active ? timer_get_ticks() : 0;
++    if ( s_prof_active ) s_prof_d_ticks += td1 - td0;
++#endif
++    InfoNES_LineDone( PPU_Scanline, LineBuf[ PPU_Scanline & 1 ] );
++#ifdef CONFIG_BOARD_OBTEL_B10
++    if ( s_prof_active ) s_prof_l_ticks += timer_get_ticks() - td1;
++#endif
+   }
+ 
+   /*-------------------------------------------------------------------*/
+@@ -701,11 +754,36 @@
+ 
+       // Get position of sprite #0
+       InfoNES_GetSprHitY();
++
++      // Pre-filter visible sprites once per drawn frame
++      if ( FrameCnt == 0 ) {
++        s_vis_spr_cnt = 0;
++        for ( int si = ( 63 << 2 ); si >= 0; si -= 4 ) {
++          if ( SPRRAM[ si + SPR_Y ] < SCAN_UNKNOWN_START - 1 )
++            s_vis_spr_off[ s_vis_spr_cnt++ ] = (BYTE)si;
++        }
++      }
+       break;
+ 
+     case SCAN_UNKNOWN_START:
+       if ( FrameCnt == 0 )
+       {
++#ifdef CONFIG_BOARD_OBTEL_B10
++        if ( s_prof_active && s_prof_ready && s_prof_f_t0 != 0 ) {
++          unsigned int now_t = timer_get_ticks();
++          g_nes_prof_k_us = (s_prof_k_ticks * 1000000ULL) / 16384ULL;
++          g_nes_prof_d_us = (s_prof_d_ticks * 1000000ULL) / 16384ULL;
++          g_nes_prof_l_us = (s_prof_l_ticks * 1000000ULL) / 16384ULL;
++          g_nes_prof_tot_us = ((now_t - s_prof_f_t0) * 1000000ULL) / 16384ULL;
++        }
++        s_prof_ready = false;
++        s_prof_active = ( ( s_prof_div++ & 7u ) == 0 );
++        if ( s_prof_active ) {
++          s_prof_k_ticks = s_prof_d_ticks = s_prof_l_ticks = 0;
++          s_prof_f_t0 = timer_get_ticks();
++          s_prof_ready = true;
++        }
++#endif
+         // Transfer the contents of work frame on the screen
+         InfoNES_LoadFrame();
+         
+@@ -757,7 +835,7 @@
+ /*              InfoNES_DrawLine() : Render a scanline               */
+ /*                                                                   */
+ /*===================================================================*/
+-void InfoNES_DrawLine()
++void INFONES_ISRAM_TEXT InfoNES_DrawLine()
+ {
+ /*
+  *  Render a scanline
+@@ -780,7 +858,9 @@
+   int nIdx;
+   int nSprData;
+   BYTE bySprCol;
+-  BYTE pSprBuf[ NES_DISP_WIDTH + 7 ];
++  DWORD pSprBuf32[ ( NES_DISP_WIDTH + 8 ) >> 2 ];
++  BYTE *const pSprBuf = (BYTE *)pSprBuf32;
++  const bool has_mapper_ppu = ( MapperPPU != Map0_PPU );
+ 
+   /*-------------------------------------------------------------------*/
+   /*  Render Background                                                */
+@@ -790,7 +870,7 @@
+   MapperRenderScreen( 1 );
+ 
+   // Pointer to the render position
+-  pPoint = &WorkFrame[ PPU_Scanline * NES_DISP_WIDTH ];
++  pPoint = LineBuf[ PPU_Scanline & 1 ];
+ 
+   // Clear a scanline if screen is off
+   if ( !( PPU_R1 & R1_SHOW_SCR ) )
+@@ -838,7 +918,7 @@
+     }
+ 
+     // Callback at PPU read/write
+-    MapperPPU( PATTBL( pbyChrData ) );
++    if ( MapperPPU != Map0_PPU ) MapperPPU( PATTBL( pbyChrData ) );
+ 
+     ++nX;
+     ++pbyNameTable;
+@@ -852,18 +932,26 @@
+       pbyChrData = PPU_BG_Base + ( *pbyNameTable << 6 ) + nYBit;
+       pPalTbl = &PalTable[ ( ( ( pAttrBase[ nX >> 2 ] >> ( ( nX & 2 ) + nY4 ) ) & 3 ) << 2 ) ];
+ 
+-      pPoint[ 0 ] = pPalTbl[ pbyChrData[ 0 ] ]; 
+-      pPoint[ 1 ] = pPalTbl[ pbyChrData[ 1 ] ];
+-      pPoint[ 2 ] = pPalTbl[ pbyChrData[ 2 ] ];
+-      pPoint[ 3 ] = pPalTbl[ pbyChrData[ 3 ] ];
+-      pPoint[ 4 ] = pPalTbl[ pbyChrData[ 4 ] ];
+-      pPoint[ 5 ] = pPalTbl[ pbyChrData[ 5 ] ];
+-      pPoint[ 6 ] = pPalTbl[ pbyChrData[ 6 ] ];
+-      pPoint[ 7 ] = pPalTbl[ pbyChrData[ 7 ] ];
++      if ( !( PPU_Scr_H_Bit & 1 ) ) {
++        DWORD *pP32 = (DWORD *)pPoint;
++        pP32[ 0 ] = (DWORD)pPalTbl[ pbyChrData[ 0 ] ] | ( (DWORD)pPalTbl[ pbyChrData[ 1 ] ] << 16 );
++        pP32[ 1 ] = (DWORD)pPalTbl[ pbyChrData[ 2 ] ] | ( (DWORD)pPalTbl[ pbyChrData[ 3 ] ] << 16 );
++        pP32[ 2 ] = (DWORD)pPalTbl[ pbyChrData[ 4 ] ] | ( (DWORD)pPalTbl[ pbyChrData[ 5 ] ] << 16 );
++        pP32[ 3 ] = (DWORD)pPalTbl[ pbyChrData[ 6 ] ] | ( (DWORD)pPalTbl[ pbyChrData[ 7 ] ] << 16 );
++      } else {
++        pPoint[ 0 ] = pPalTbl[ pbyChrData[ 0 ] ]; 
++        pPoint[ 1 ] = pPalTbl[ pbyChrData[ 1 ] ];
++        pPoint[ 2 ] = pPalTbl[ pbyChrData[ 2 ] ];
++        pPoint[ 3 ] = pPalTbl[ pbyChrData[ 3 ] ];
++        pPoint[ 4 ] = pPalTbl[ pbyChrData[ 4 ] ];
++        pPoint[ 5 ] = pPalTbl[ pbyChrData[ 5 ] ];
++        pPoint[ 6 ] = pPalTbl[ pbyChrData[ 6 ] ];
++        pPoint[ 7 ] = pPalTbl[ pbyChrData[ 7 ] ];
++      }
+       pPoint += 8;
+ 
+       // Callback at PPU read/write
+-      MapperPPU( PATTBL( pbyChrData ) );
++      if ( has_mapper_ppu ) MapperPPU( PATTBL( pbyChrData ) );
+ 
+       ++pbyNameTable;
+     }
+@@ -883,18 +971,26 @@
+       pbyChrData = PPU_BG_Base + ( *pbyNameTable << 6 ) + nYBit;
+       pPalTbl = &PalTable[ ( ( ( pAttrBase[ nX >> 2 ] >> ( ( nX & 2 ) + nY4 ) ) & 3 ) << 2 ) ];
+ 
+-      pPoint[ 0 ] = pPalTbl[ pbyChrData[ 0 ] ]; 
+-      pPoint[ 1 ] = pPalTbl[ pbyChrData[ 1 ] ];
+-      pPoint[ 2 ] = pPalTbl[ pbyChrData[ 2 ] ];
+-      pPoint[ 3 ] = pPalTbl[ pbyChrData[ 3 ] ];
+-      pPoint[ 4 ] = pPalTbl[ pbyChrData[ 4 ] ];
+-      pPoint[ 5 ] = pPalTbl[ pbyChrData[ 5 ] ];
+-      pPoint[ 6 ] = pPalTbl[ pbyChrData[ 6 ] ];
+-      pPoint[ 7 ] = pPalTbl[ pbyChrData[ 7 ] ];
++      if ( !( PPU_Scr_H_Bit & 1 ) ) {
++        DWORD *pP32 = (DWORD *)pPoint;
++        pP32[ 0 ] = (DWORD)pPalTbl[ pbyChrData[ 0 ] ] | ( (DWORD)pPalTbl[ pbyChrData[ 1 ] ] << 16 );
++        pP32[ 1 ] = (DWORD)pPalTbl[ pbyChrData[ 2 ] ] | ( (DWORD)pPalTbl[ pbyChrData[ 3 ] ] << 16 );
++        pP32[ 2 ] = (DWORD)pPalTbl[ pbyChrData[ 4 ] ] | ( (DWORD)pPalTbl[ pbyChrData[ 5 ] ] << 16 );
++        pP32[ 3 ] = (DWORD)pPalTbl[ pbyChrData[ 6 ] ] | ( (DWORD)pPalTbl[ pbyChrData[ 7 ] ] << 16 );
++      } else {
++        pPoint[ 0 ] = pPalTbl[ pbyChrData[ 0 ] ]; 
++        pPoint[ 1 ] = pPalTbl[ pbyChrData[ 1 ] ];
++        pPoint[ 2 ] = pPalTbl[ pbyChrData[ 2 ] ];
++        pPoint[ 3 ] = pPalTbl[ pbyChrData[ 3 ] ];
++        pPoint[ 4 ] = pPalTbl[ pbyChrData[ 4 ] ];
++        pPoint[ 5 ] = pPalTbl[ pbyChrData[ 5 ] ];
++        pPoint[ 6 ] = pPalTbl[ pbyChrData[ 6 ] ];
++        pPoint[ 7 ] = pPalTbl[ pbyChrData[ 7 ] ];
++      }
+       pPoint += 8;
+ 
+       // Callback at PPU read/write
+-      MapperPPU( PATTBL( pbyChrData ) );
++      if ( has_mapper_ppu ) MapperPPU( PATTBL( pbyChrData ) );
+ 
+       ++pbyNameTable;
+     }
+@@ -911,7 +1007,7 @@
+     }
+ 
+     // Callback at PPU read/write
+-    MapperPPU( PATTBL( pbyChrData ) );
++    if ( MapperPPU != Map0_PPU ) MapperPPU( PATTBL( pbyChrData ) );
+ 
+     /*-------------------------------------------------------------------*/
+     /*  Backgroud Clipping                                               */
+@@ -920,7 +1016,7 @@
+     {
+       WORD *pPointTop;
+ 
+-      pPointTop = &WorkFrame[ PPU_Scanline * NES_DISP_WIDTH ];
++      pPointTop = LineBuf[ PPU_Scanline & 1 ];
+       InfoNES_MemorySet( pPointTop, 0, 8 << 1 );
+     }
+ 
+@@ -932,7 +1028,7 @@
+     {
+       WORD *pPointTop;
+ 
+-      pPointTop = &WorkFrame[ PPU_Scanline * NES_DISP_WIDTH ];
++      pPointTop = LineBuf[ PPU_Scanline & 1 ];
+       InfoNES_MemorySet( pPointTop, 0, NES_DISP_WIDTH << 1 );
+     }  
+   }
+@@ -949,13 +1045,14 @@
+     // Reset Scanline Sprite Count
+     PPU_R2 &= ~R2_MAX_SP;
+ 
+-    // Reset sprite buffer
+-    InfoNES_MemorySet( pSprBuf, 0, sizeof pSprBuf );
+ 
+-    // Render a sprite to the sprite buffer
++    // Render a sprite to the sprite buffer (pre-filtered list of on-screen sprites)
+     nSprCnt = 0;
+-    for ( pSPRRAM = SPRRAM + ( 63 << 2 ); pSPRRAM >= SPRRAM; pSPRRAM -= 4 )
++    int nSprMinX = NES_DISP_WIDTH;
++    int nSprMaxX = 0;
++    for ( int vs = 0; vs < s_vis_spr_cnt; ++vs )
+     {
++      pSPRRAM = &SPRRAM[ s_vis_spr_off[ vs ] ];
+       nY = pSPRRAM[ SPR_Y ] + 1;
+       if ( nY > PPU_Scanline || nY + PPU_SP_Height <= PPU_Scanline )
+         continue;  // Next sprite
+@@ -965,7 +1062,8 @@
+      /*-------------------------------------------------------------------*/
+ 
+       // Holizontal Sprite Count +1
+-      ++nSprCnt;
++      if ( !nSprCnt++ )
++        InfoNES_MemorySet( pSprBuf, 0, NES_DISP_WIDTH );
+       
+       nAttr = pSPRRAM[ SPR_ATTR ];
+       nYBit = PPU_Scanline - nY;
+@@ -992,6 +1090,8 @@
+       nAttr ^= SPR_ATTR_PRI;
+       bySprCol = ( nAttr & ( SPR_ATTR_COLOR | SPR_ATTR_PRI ) ) << 2;
+       nX = pSPRRAM[ SPR_X ];
++      if ( nX < nSprMinX ) nSprMinX = nX;
++      if ( nX + 8 > nSprMaxX ) nSprMaxX = nX + 8;
+ 
+       if ( nAttr & SPR_ATTR_H_FLIP )
+       {
+@@ -1037,12 +1137,19 @@
+ 
+     // Rendering sprite
+     pPoint -= ( NES_DISP_WIDTH - PPU_Scr_H_Bit );
+-    for ( nX = 0; nX < NES_DISP_WIDTH; ++nX )
+-    {
+-      nSprData = pSprBuf[ nX ];
+-      if ( nSprData  && ( nSprData & 0x80 || pPoint[ nX ] & 0x8000 ) )
+-      {
+-        pPoint[ nX ] = PalTable[ ( nSprData & 0xf ) + 0x10 ];
++    if ( nSprCnt ) {
++      if ( nSprMaxX > NES_DISP_WIDTH ) nSprMaxX = NES_DISP_WIDTH;
++      int wStart = nSprMinX >> 2;
++      int wEnd = ( nSprMaxX + 3 ) >> 2;
++      for ( int wIdx = wStart; wIdx < wEnd; ++wIdx ) {
++        if ( !pSprBuf32[ wIdx ] ) continue;
++        int baseX = wIdx << 2;
++        for ( int k = 0; k < 4; ++k ) {
++          nSprData = pSprBuf[ baseX + k ];
++          if ( nSprData && ( nSprData & 0x80 || pPoint[ baseX + k ] & 0x0020 ) ) {
++            pPoint[ baseX + k ] = PalTable[ ( nSprData & 0xf ) + 0x10 ];
++          }
++        }
+       }
+     }
+ 
+@@ -1053,7 +1160,7 @@
+     {
+       WORD *pPointTop;
+ 
+-      pPointTop = &WorkFrame[ PPU_Scanline * NES_DISP_WIDTH ];
++      pPointTop = LineBuf[ PPU_Scanline & 1 ];
+       InfoNES_MemorySet( pPointTop, 0, 8 << 1 );
+     }
+ 
+diff -ruN a/InfoNES.h b/InfoNES.h
+--- a/InfoNES.h	2026-12-16 16:49:41.435776365 +0530
++++ b/InfoNES.h	2026-12-12 20:34:30.376703392 +0530
+@@ -25,7 +25,11 @@
+ #define SPRRAM_SIZE  256
+ 
+ /* RAM */
++#ifdef CONFIG_BOARD_OBTEL_B10
++#define RAM ((BYTE *)0x81C04000)
++#else
+ extern BYTE RAM[];
++#endif
+ 
+ /* SRAM */
+ extern BYTE SRAM[];
+@@ -37,17 +41,22 @@
+ extern BYTE *SRAMBANK;
+ 
+ /* ROM BANK ( 8Kb * 4 ) */
+-extern BYTE *ROMBANK0;
+-extern BYTE *ROMBANK1;
+-extern BYTE *ROMBANK2;
+-extern BYTE *ROMBANK3;
++extern BYTE *ROMBANK[ 4 ];
++#define ROMBANK0 ROMBANK[ 0 ]
++#define ROMBANK1 ROMBANK[ 1 ]
++#define ROMBANK2 ROMBANK[ 2 ]
++#define ROMBANK3 ROMBANK[ 3 ]
+ 
+ /*-------------------------------------------------------------------*/
+ /*  PPU resources                                                    */
+ /*-------------------------------------------------------------------*/
+ 
+ /* PPU RAM */
++#ifdef CONFIG_BOARD_OBTEL_B10
++#define PPURAM ((BYTE *)0x81C09000)
++#else
+ extern BYTE PPURAM[];
++#endif
+ 
+ /* VROM */
+ extern BYTE *VROM;
+@@ -64,7 +73,11 @@
+ #define NAME_TABLE_H_MASK 1
+ 
+ /* Sprite RAM */
++#ifdef CONFIG_BOARD_OBTEL_B10
++#define SPRRAM ((BYTE *)0x81C06000)
++#else
+ extern BYTE SPRRAM[];
++#endif
+ 
+ #define SPR_Y    0
+ #define SPR_CHR  1
+@@ -135,7 +148,8 @@
+ #define SCAN_BOTTOM_OFF_SCREEN_START  232
+ #define SCAN_UNKNOWN_START            240
+ #define SCAN_VBLANK_START             243
+-#define SCAN_VBLANK_END               262
++extern int InfoNES_ScanEnd;
++#define SCAN_VBLANK_END               InfoNES_ScanEnd
+ 
+ #define STEP_PER_SCANLINE             113
+ #define STEP_PER_FRAME                29828
+@@ -202,7 +216,11 @@
+ 
+ extern BYTE ChrBufUpdate;
+ 
++#ifdef CONFIG_BOARD_OBTEL_B10
++#define PalTable (*(WORD (*)[ 32 ])0x81C06520)
++#else
+ extern WORD PalTable[];
++#endif
+ 
+ /*-------------------------------------------------------------------*/
+ /*  APU and Pad resources                                            */
+diff -ruN a/InfoNES_pAPU.cpp b/InfoNES_pAPU.cpp
+--- a/InfoNES_pAPU.cpp	2026-12-16 16:49:41.431776256 +0530
++++ b/InfoNES_pAPU.cpp	2026-12-12 20:34:15.848762661 +0530
+@@ -29,6 +29,7 @@
+ #define APU_WRITEFUNC(name, evtype) \
+ void ApuWrite##name(WORD addr, BYTE value) \
+ { \
++  if ( cur_event >= APU_EVENT_MAX ) return; \
+   ApuEventQueue[cur_event].time = entertime - g_wPassedClocks; \
+   ApuEventQueue[cur_event].type = APUET_W_##evtype; \
+   ApuEventQueue[cur_event].data = value; \
+@@ -90,7 +91,7 @@
+ /*   APU resources                                                   */
+ /*-------------------------------------------------------------------*/
+ 
+-BYTE wave_buffers[5][735];      /* 44100 / 60 = 735 samples per sync */
++BYTE wave_buffers[5][882];      /* 44100 / 60 = 735 samples per sync */
+ 
+ BYTE ApuCtrl;
+ BYTE ApuCtrlNew;
+@@ -100,6 +101,7 @@
+ /*-------------------------------------------------------------------*/
+ 
+ int ApuQuality;
++extern int InfoNES_ScanEnd;
+ 
+ DWORD ApuPulseMagic;
+ DWORD ApuTriangleMagic;
+@@ -132,10 +134,10 @@
+ BYTE* ApuC1Wave;
+ DWORD ApuC1Skip;
+ DWORD ApuC1Index;
+-DWORD ApuC1EnvPhase;
++int ApuC1EnvPhase;
+ BYTE  ApuC1EnvVol;
+ BYTE  ApuC1Atl;
+-DWORD ApuC1SweepPhase;
++int ApuC1SweepPhase;
+ DWORD ApuC1Freq;   
+ 
+ /*-------------------------------------------------------------------*/
+@@ -146,10 +148,10 @@
+ BYTE* ApuC2Wave;
+ DWORD ApuC2Skip;
+ DWORD ApuC2Index;
+-DWORD ApuC2EnvPhase;
++int ApuC2EnvPhase;
+ BYTE  ApuC2EnvVol;
+ BYTE  ApuC2Atl;   
+-DWORD ApuC2SweepPhase;
++int ApuC2SweepPhase;
+ DWORD ApuC2Freq;   
+ 
+ /*-------------------------------------------------------------------*/
+@@ -175,7 +177,7 @@
+ DWORD ApuC4Index;
+ BYTE  ApuC4Atl;
+ BYTE  ApuC4EnvVol;
+-DWORD ApuC4EnvPhase;
++int ApuC4EnvPhase;
+ 
+ /*-------------------------------------------------------------------*/
+ /*  DPCM resources                                                   */
+@@ -324,7 +326,7 @@
+ 	  
+ 	  if ( ApuC1Freq ) 
+           {
+-	    ApuC1Skip = ( ApuPulseMagic << 1 ) / ApuC1Freq;
++	    ApuC1Skip = ( ApuPulseMagic << 1 ) / ( ApuC1Freq + 1 );
+ 	  } else {
+ 	    ApuC1Skip = 0;
+ 	  }
+@@ -332,12 +334,14 @@
+ 
+ 	case 3:
+ 	  ApuC1d = ApuEventQueue[event].data;
++	  ApuC1EnvVol = 0;
++	  ApuC1EnvPhase = ApuC1EnvDelay * ApuSamplesPerSync;
+ 	  ApuC1Freq = ( ( ( (WORD)ApuC1d & 0x07 ) << 8 ) + ApuC1c );
+ 	  ApuC1Atl = ApuAtl[ ( ApuC1d & 0xf8 ) >> 3 ];
+ 	  
+ 	  if ( ApuC1Freq ) 
+           {
+-	    ApuC1Skip = ( ApuPulseMagic << 1 ) / ApuC1Freq;
++	    ApuC1Skip = ( ApuPulseMagic << 1 ) / ( ApuC1Freq + 1 );
+ 	  } else {
+ 	    ApuC1Skip = 0;
+ 	  }
+@@ -372,13 +376,13 @@
+   {
+     /* Write registers */
+     cycles += ApuCyclesPerSample;
+-    event = ApuWriteWave1( cycles, event );
++    if ( event < cur_event ) event = ApuWriteWave1( cycles, event );
+ 
+     /* Envelope decay at a rate of ( Envelope Delay + 1 ) / 240 secs */
+     ApuC1EnvPhase -= 4;
+     while ( ApuC1EnvPhase < 0 )
+     {
+-      ApuC1EnvPhase += ApuC1EnvDelay;
++      ApuC1EnvPhase += ApuC1EnvDelay * ApuSamplesPerSync;
+ 
+       if ( ApuC1Hold )
+       {
+@@ -397,16 +401,16 @@
+     if ( ApuC1Freq < 8 || ( !ApuC1SweepIncDec && ApuC1Freq > ApuC1FreqLimit ) )
+     {
+       wave_buffers[0][i] = 0;
+-      break;
++      continue;
+     }
+ 
+     /* Frequency sweeping at a rate of ( Sweep Delay + 1) / 120 secs */
+     if ( ApuC1SweepOn && ApuC1SweepShifts )     
+     {
+-      ApuC1SweepPhase -= 2;           /* 120/60 */
++      int changed = 0; ApuC1SweepPhase -= 2;           /* 120/60 */
+       while ( ApuC1SweepPhase < 0 )
+       {
+-        ApuC1SweepPhase += ApuC1SweepDelay;
++        changed = 1; ApuC1SweepPhase += ApuC1SweepDelay * ApuSamplesPerSync;
+ 
+         if ( ApuC1SweepIncDec ) /* ramp up */
+         {
+@@ -417,8 +421,8 @@
+           ApuC1Freq +=  ( ApuC1Freq >> ApuC1SweepShifts );
+         }
+       }
+-      if ( ApuC1Freq ) {
+-	ApuC1Skip = ( ApuPulseMagic << 1 ) / ApuC1Freq;
++      if ( changed && ApuC1Freq ) {
++	ApuC1Skip = ( ApuPulseMagic << 1 ) / ( ApuC1Freq + 1 );
+       }
+     }
+ 
+@@ -428,9 +432,9 @@
+       ApuC1Index += ApuC1Skip;
+       ApuC1Index &= 0x1fffffff;
+       
+-      if ( ApuC1Env )
++      if ( !ApuC1Env )
+       {
+-        wave_buffers[0][i] = ApuC1Wave[ApuC1Index >> 24] * ( ApuC1Vol + ApuC1EnvVol );
++        wave_buffers[0][i] = ApuC1Wave[ApuC1Index >> 24] * ( 15 - ApuC1EnvVol );
+       } else {
+         wave_buffers[0][i] = ApuC1Wave[ApuC1Index >> 24] * ApuC1Vol;
+       }
+@@ -438,7 +442,7 @@
+       wave_buffers[0][i] = 0;
+     }
+   }
+-  if ( ApuC1Atl ) { ApuC1Atl--;  }
++  if ( ApuC1Atl && !ApuC1Hold ) { ApuC1Atl--; }
+ }
+ 
+ /*===================================================================*/
+@@ -476,7 +480,7 @@
+ 	  
+ 	  if ( ApuC2Freq ) 
+           {
+-	    ApuC2Skip = ( ApuPulseMagic << 1 ) / ApuC2Freq;
++	    ApuC2Skip = ( ApuPulseMagic << 1 ) / ( ApuC2Freq + 1 );
+ 	  } else {
+ 	    ApuC2Skip = 0;
+ 	  }
+@@ -484,12 +488,14 @@
+ 
+ 	case 3:
+ 	  ApuC2d = ApuEventQueue[event].data;
++	  ApuC2EnvVol = 0;
++	  ApuC2EnvPhase = ApuC2EnvDelay * ApuSamplesPerSync;
+ 	  ApuC2Freq = ( ( ( (WORD)ApuC2d & 0x07 ) << 8 ) + ApuC2c );
+ 	  ApuC2Atl = ApuAtl[ ( ApuC2d & 0xf8 ) >> 3 ];
+ 	  
+ 	  if ( ApuC2Freq ) 
+           {
+-	    ApuC2Skip = ( ApuPulseMagic << 1 ) / ApuC2Freq;
++	    ApuC2Skip = ( ApuPulseMagic << 1 ) / ( ApuC2Freq + 1 );
+ 	  } else {
+ 	    ApuC2Skip = 0;
+ 	  }
+@@ -524,13 +530,13 @@
+   {
+     /* Write registers */
+     cycles += ApuCyclesPerSample;
+-    event = ApuWriteWave2( cycles, event );
++    if ( event < cur_event ) event = ApuWriteWave2( cycles, event );
+ 
+     /* Envelope decay at a rate of ( Envelope Delay + 1 ) / 240 secs */
+     ApuC2EnvPhase -= 4;
+     while ( ApuC2EnvPhase < 0 )
+     {
+-      ApuC2EnvPhase += ApuC2EnvDelay;
++      ApuC2EnvPhase += ApuC2EnvDelay * ApuSamplesPerSync;
+ 
+       if ( ApuC2Hold )
+       {
+@@ -549,28 +555,28 @@
+     if ( ApuC2Freq < 8 || ( !ApuC2SweepIncDec && ApuC2Freq > ApuC2FreqLimit ) )
+     {
+       wave_buffers[1][i] = 0;
+-      break;
++      continue;
+     }
+ 
+     /* Frequency sweeping at a rate of ( Sweep Delay + 1) / 120 secs */
+     if ( ApuC2SweepOn && ApuC2SweepShifts )     
+     {
+-      ApuC2SweepPhase -= 2;           /* 120/60 */
++      int changed = 0; ApuC2SweepPhase -= 2;           /* 120/60 */
+       while ( ApuC2SweepPhase < 0)
+       {
+-        ApuC2SweepPhase += ApuC2SweepDelay;
++        changed = 1; ApuC2SweepPhase += ApuC2SweepDelay * ApuSamplesPerSync;
+ 
+         if ( ApuC2SweepIncDec ) /* ramp up */
+         {
+           /* Rectangular #2 */
+-          ApuC2Freq -= ~( ApuC2Freq >> ApuC2SweepShifts );
++          ApuC2Freq -= ( ApuC2Freq >> ApuC2SweepShifts );
+         } else {
+           /* ramp down */
+           ApuC2Freq +=  ( ApuC2Freq >> ApuC2SweepShifts );
+         }
+       }
+-      if ( ApuC2Freq ) {
+-	ApuC2Skip = ( ApuPulseMagic << 1 ) / ApuC2Freq;
++      if ( changed && ApuC2Freq ) {
++	ApuC2Skip = ( ApuPulseMagic << 1 ) / ( ApuC2Freq + 1 );
+       }
+     }
+ 
+@@ -580,9 +586,9 @@
+       ApuC2Index += ApuC2Skip;
+       ApuC2Index &= 0x1fffffff;
+       
+-      if ( ApuC2Env )
++      if ( !ApuC2Env )
+       {
+-        wave_buffers[1][i] = ApuC2Wave[ApuC2Index >> 24] * ( ApuC2Vol + ApuC2EnvVol );
++        wave_buffers[1][i] = ApuC2Wave[ApuC2Index >> 24] * ( 15 - ApuC2EnvVol );
+       } else {
+         wave_buffers[1][i] = ApuC2Wave[ApuC2Index >> 24] * ApuC2Vol;
+       }
+@@ -590,7 +596,7 @@
+       wave_buffers[1][i] = 0;
+     }
+   }
+-  if ( ApuC2Atl ) { ApuC2Atl--;  }
++  if ( ApuC2Atl && !ApuC2Hold ) { ApuC2Atl--; }
+ }
+ 
+ /*===================================================================*/
+@@ -669,7 +675,7 @@
+   {
+     /* Write registers */
+     cycles += ApuCyclesPerSample;
+-    event = ApuWriteWave3( cycles, event );
++    if ( event < cur_event ) event = ApuWriteWave3( cycles, event );
+ 
+     /* Cutting Min Frequency */
+     if ( ApuC3Freq < 8 )
+@@ -789,13 +795,13 @@
+   {
+     /* Write registers */
+     cycles += ApuCyclesPerSample;
+-    event = ApuWriteWave4( cycles, event );
++    if ( event < cur_event ) event = ApuWriteWave4( cycles, event );
+ 
+     /* Envelope decay at a rate of ( Envelope Delay + 1 ) / 240 secs */
+     ApuC4EnvPhase -= 4;
+     while ( ApuC4EnvPhase < 0 )
+     {
+-      ApuC4EnvPhase += ApuC4EnvDelay;
++      ApuC4EnvPhase += ApuC4EnvDelay * ApuSamplesPerSync;
+ 
+       if ( ApuC4Hold )
+       {
+@@ -911,7 +917,7 @@
+   {
+     /* Write registers */
+     cycles += ApuCyclesPerSample;
+-    event = ApuWriteWave5( cycles, event );
++    if ( event < cur_event ) event = ApuWriteWave5( cycles, event );
+ 
+     if( ApuC5DmaLength ) {
+       ApuC5Phaseacc -= ApuCycleRate;
+@@ -999,6 +1005,14 @@
+   ApuCyclesPerSample = ApuQual[ ApuQuality ].cycles_per_sample;
+   ApuSampleRate      = ApuQual[ ApuQuality ].sample_rate;
+   ApuCycleRate       = ApuQual[ ApuQuality ].cycle_rate;
++  if ( InfoNES_ScanEnd > 262 )    /* PAL: 1.66 MHz, 50 frames a second */
++  {
++    ApuPulseMagic      = ( ApuPulseMagic >> 10 ) * 951;
++    ApuTriangleMagic   = ( ApuTriangleMagic >> 10 ) * 951;
++    ApuNoiseMagic      = ( ApuNoiseMagic >> 10 ) * 951;
++    ApuSamplesPerSync  = 882;
++    ApuCyclesPerSample = 40;
++  }
+ 	
+   InfoNES_SoundOpen( ApuSamplesPerSync, ApuSampleRate );
+ 
+@@ -1042,11 +1056,11 @@
+   /*-------------------------------------------------------------------*/
+   /*   Initialize Wave Buffers                                         */
+   /*-------------------------------------------------------------------*/
+-  InfoNES_MemorySet( (void *)wave_buffers[0], 0, 735 );  
+-  InfoNES_MemorySet( (void *)wave_buffers[1], 0, 735 );  
+-  InfoNES_MemorySet( (void *)wave_buffers[2], 0, 735 );  
+-  InfoNES_MemorySet( (void *)wave_buffers[3], 0, 735 );  
+-  InfoNES_MemorySet( (void *)wave_buffers[4], 0, 735 );  
++  InfoNES_MemorySet( (void *)wave_buffers[0], 0, 882 );  
++  InfoNES_MemorySet( (void *)wave_buffers[1], 0, 882 );  
++  InfoNES_MemorySet( (void *)wave_buffers[2], 0, 882 );  
++  InfoNES_MemorySet( (void *)wave_buffers[3], 0, 882 );  
++  InfoNES_MemorySet( (void *)wave_buffers[4], 0, 882 );  
+ 
+   entertime = g_wPassedClocks;
+   cur_event = 0;
+diff -ruN a/InfoNES_System.h b/InfoNES_System.h
+--- a/InfoNES_System.h	2026-12-16 16:49:41.435776365 +0530
++++ b/InfoNES_System.h	2026-12-12 20:34:30.376703392 +0530
+@@ -36,6 +36,9 @@
+ /* Transfer the contents of work frame on the screen */
+ void InfoNES_LoadFrame();
+ 
++/* Return non-zero if this scanline maps to a visible LCD row */
++int InfoNES_IsScanlineVisible( int nLine );
++
+ /* Get a joypad state */
+ void InfoNES_PadState( DWORD *pdwPad1, DWORD *pdwPad2, DWORD *pdwSystem );
+ 
+diff -ruN a/K6502.cpp b/K6502.cpp
+--- a/K6502.cpp	2026-12-16 16:49:41.435776365 +0530
++++ b/K6502.cpp	2026-12-12 20:34:30.380703376 +0530
+@@ -13,6 +13,24 @@
+ #include "K6502.h"
+ #include "InfoNES_System.h"
+ 
++/* (B310E: see os/ports/infones/prepare.py) */
++extern BYTE *ROMBANK[ 4 ];
++#ifndef CONFIG_BOARD_OBTEL_B10
++extern WORD PC;
++#endif
++
++#ifdef CONFIG_BOARD_OBTEL_B10
++#define K6502_Fetch() ({ WORD wA_ = PC++; ( wA_ & 0x8000 ) ? ROMBANK[ ( wA_ >> 13 ) & 3 ][ wA_ & 0x1fff ] : K6502_Read( wA_ ); })
++#else
++static inline __attribute__(( always_inline )) BYTE K6502_Fetch( void )
++{
++  WORD wAddr = PC++;
++
++  return ( wAddr & 0x8000 ) ? ROMBANK[ ( wAddr >> 13 ) & 3 ][ wAddr & 0x1fff ]
++                            : K6502_Read( wAddr );
++}
++#endif
++
+ /*-------------------------------------------------------------------*/
+ /*  Operation Macros                                                 */
+ /*-------------------------------------------------------------------*/
+@@ -23,19 +41,19 @@
+ // Addressing Op.
+ // Address
+ // (Indirect,X)
+-#define AA_IX    K6502_ReadZpW( K6502_Read( PC++ ) + X )
++#define AA_IX    K6502_ReadZpW( K6502_Fetch() + X )
+ // (Indirect),Y
+-#define AA_IY    K6502_ReadZpW( K6502_Read( PC++ ) ) + Y
++#define AA_IY    K6502_ReadZpW( K6502_Fetch() ) + Y
+ // Zero Page
+-#define AA_ZP    K6502_Read( PC++ )
++#define AA_ZP    K6502_Fetch()
+ // Zero Page,X
+-#define AA_ZPX   (BYTE)( K6502_Read( PC++ ) + X )
++#define AA_ZPX   (BYTE)( K6502_Fetch() + X )
+ // Zero Page,Y
+-#define AA_ZPY   (BYTE)( K6502_Read( PC++ ) + Y )
++#define AA_ZPY   (BYTE)( K6502_Fetch() + Y )
+ // Absolute
+-#define AA_ABS   ( K6502_Read( PC++ ) | (WORD)K6502_Read( PC++ ) << 8 )
++#define AA_ABS   ({ WORD wLo_ = K6502_Fetch(); (WORD)( wLo_ | K6502_Fetch() << 8 ); })
+ // Absolute2 ( PC-- )
+-#define AA_ABS2  ( K6502_Read( PC++ ) | (WORD)K6502_Read( PC ) << 8 )
++#define AA_ABS2  ({ WORD wLo_ = K6502_Fetch(); (WORD)( wLo_ | K6502_Read( PC ) << 8 ); })
+ // Absolute,X
+ #define AA_ABSX  AA_ABS + X
+ // Absolute,Y
+@@ -59,7 +77,7 @@
+ // Absolute,Y
+ #define A_ABSY  K6502_ReadAbsY()
+ // Immediate
+-#define A_IMM   K6502_Read( PC++ )
++#define A_IMM   K6502_Fetch()
+ 
+ // Flag Op.
+ #define SETF(a)  F |= (a)
+@@ -142,6 +160,7 @@
+ /*  Global valiables                                                 */
+ /*-------------------------------------------------------------------*/
+ 
++#ifndef CONFIG_BOARD_OBTEL_B10
+ // 6502 Register
+ WORD PC;
+ BYTE SP;
+@@ -164,7 +183,9 @@
+ 
+ // The number of the clocks that it passed
+ WORD g_wPassedClocks;
++#endif
+ 
++#ifndef CONFIG_BOARD_OBTEL_B10
+ // A table for the test
+ BYTE g_byTestTable[ 256 ];
+ 
+@@ -186,6 +207,18 @@
+ 
+ // A table for ROR
+ struct value_table_tag g_RORTable[ 2 ][ 256 ];
++#else
++struct value_table_tag
++{
++  BYTE byValue;
++  BYTE byFlag;
++};
++#define g_byTestTable ((BYTE *)0x81C06600)
++#define g_ASLTable    ((struct value_table_tag *)0x81C06700)
++#define g_LSRTable    ((struct value_table_tag *)0x81C06900)
++#define g_ROLTable    ((struct value_table_tag (*)[ 256 ])0x81C06B00)
++#define g_RORTable    ((struct value_table_tag (*)[ 256 ])0x81C06F00)
++#endif
+ 
+ /*===================================================================*/
+ /*                                                                   */
+@@ -302,6 +335,8 @@
+   }
+ }
+ 
++#include "K6502_rw.h"
++
+ /*===================================================================*/
+ /*                                                                   */
+ /*                K6502_Reset() : Reset a CPU                        */
+@@ -367,6 +402,24 @@
+   BYTE byD1;
+   WORD wD0;
+ 
++#ifdef CONFIG_BOARD_OBTEL_B10
++  register WORD r_PC   = PC;
++  register WORD r_CLK  = g_wPassedClocks;
++  register BYTE r_A    = A;
++  register BYTE r_F    = F;
++  #undef PC
++  #undef g_wPassedClocks
++  #undef A
++  #undef F
++  #define PC              r_PC
++  #define g_wPassedClocks r_CLK
++  #define A               r_A
++  #define F               r_F
++  #define K6502_ReadAbsX() ({ WORD wA0_ = AA_ABS; WORD wA1_ = wA0_ + X; CLK( ( wA0_ & 0x0100 ) != ( wA1_ & 0x0100 ) ); K6502_Read( wA1_ ); })
++  #define K6502_ReadAbsY() ({ WORD wA0_ = AA_ABS; WORD wA1_ = wA0_ + Y; CLK( ( wA0_ & 0x0100 ) != ( wA1_ & 0x0100 ) ); K6502_Read( wA1_ ); })
++  #define K6502_ReadIY()   ({ WORD wA0_ = K6502_ReadZpW( K6502_Fetch() ); WORD wA1_ = wA0_ + Y; CLK( ( wA0_ & 0x0100 ) != ( wA1_ & 0x0100 ) ); K6502_Read( wA1_ ); })
++#endif
++
+   // Dispose of it if there is an interrupt requirement
+   if ( NMI_State != NMI_Wiring )
+   {
+@@ -406,7 +459,7 @@
+   while ( g_wPassedClocks < wClocks )
+   {
+     // Read an instruction
+-    byCode = K6502_Read( PC++ );
++    byCode = K6502_Fetch();
+ 
+     // Execute an instruction.
+     switch ( byCode )
+@@ -1091,9 +1144,24 @@
+   }  /* end of while ... */
+ 
+   // Correct the number of the clocks
++#ifdef CONFIG_BOARD_OBTEL_B10
++  #undef K6502_ReadAbsX
++  #undef K6502_ReadAbsY
++  #undef K6502_ReadIY
++  #undef PC
++  #undef g_wPassedClocks
++  #undef A
++  #undef F
++  K6502_REGS->PC              = r_PC;
++  K6502_REGS->g_wPassedClocks = r_CLK - wClocks;
++  K6502_REGS->A               = r_A;
++  K6502_REGS->F               = r_F;
++#else
+   g_wPassedClocks -= wClocks;
++#endif
+ }
+ 
++#ifndef CONFIG_BOARD_OBTEL_B10
+ // Addressing Op.
+ // Data
+ // Absolute,X
+@@ -1101,7 +1169,7 @@
+ // Absolute,Y
+ static inline BYTE K6502_ReadAbsY(){ WORD wA0, wA1; wA0 = AA_ABS; wA1 = wA0 + Y; CLK( ( wA0 & 0x0100 ) != ( wA1 & 0x0100 ) ); return K6502_Read( wA1 ); };
+ // (Indirect),Y
+-static inline BYTE K6502_ReadIY(){ WORD wA0, wA1; wA0 = K6502_ReadZpW( K6502_Read( PC++ ) ); wA1 = wA0 + Y; CLK( ( wA0 & 0x0100 ) != ( wA1 & 0x0100 ) ); return K6502_Read( wA1 ); };
++static inline BYTE K6502_ReadIY(){ WORD wA0, wA1; wA0 = K6502_ReadZpW( K6502_Fetch() ); wA1 = wA0 + Y; CLK( ( wA0 & 0x0100 ) != ( wA1 & 0x0100 ) ); return K6502_Read( wA1 ); };
+ 
+ /*===================================================================*/
+ /*                                                                   */
+@@ -1109,3 +1177,4 @@
+ /*                                                                   */
+ /*===================================================================*/
+ #include "K6502_rw.h"
++#endif
+diff -ruN a/K6502.h b/K6502.h
+--- a/K6502.h	2026-12-16 16:49:41.435776365 +0530
++++ b/K6502.h	2026-12-12 20:34:30.376703392 +0530
+@@ -62,13 +62,42 @@
+ static inline WORD K6502_ReadW2( WORD wAddr );
+ static inline BYTE K6502_ReadZp( BYTE byAddr );
+ static inline WORD K6502_ReadZpW( BYTE byAddr );
++#ifndef CONFIG_BOARD_OBTEL_B10
+ static inline BYTE K6502_ReadAbsX();
+ static inline BYTE K6502_ReadAbsY();
+ static inline BYTE K6502_ReadIY();
++#endif
+ 
+ static inline void K6502_Write( WORD wAddr, BYTE byData );
+ static inline void K6502_WriteW( WORD wAddr, WORD wData );
+ 
++#ifdef CONFIG_BOARD_OBTEL_B10
++struct K6502_IsramRegs {
++    WORD PC;
++    WORD g_wPassedClocks;
++    BYTE SP;
++    BYTE F;
++    BYTE A;
++    BYTE X;
++    BYTE Y;
++    BYTE IRQ_State;
++    BYTE IRQ_Wiring;
++    BYTE NMI_State;
++    BYTE NMI_Wiring;
++};
++#define K6502_REGS ((struct K6502_IsramRegs *)0x81C06500)
++#define PC              (K6502_REGS->PC)
++#define g_wPassedClocks (K6502_REGS->g_wPassedClocks)
++#define SP              (K6502_REGS->SP)
++#define F               (K6502_REGS->F)
++#define A               (K6502_REGS->A)
++#define X               (K6502_REGS->X)
++#define Y               (K6502_REGS->Y)
++#define IRQ_State       (K6502_REGS->IRQ_State)
++#define IRQ_Wiring      (K6502_REGS->IRQ_Wiring)
++#define NMI_State       (K6502_REGS->NMI_State)
++#define NMI_Wiring      (K6502_REGS->NMI_Wiring)
++#else
+ // The state of the IRQ pin
+ extern BYTE IRQ_State;
+ 
+@@ -77,5 +106,6 @@
+ 
+ // The number of the clocks that it passed
+ extern WORD g_wPassedClocks;
++#endif
+ 
+ #endif /* !K6502_H_INCLUDED */
+diff -ruN a/K6502_rw.h b/K6502_rw.h
+--- a/K6502_rw.h	2026-12-16 16:49:41.435776365 +0530
++++ b/K6502_rw.h	2026-12-12 20:34:30.344703523 +0530
+@@ -44,32 +44,12 @@
+ /*               K6502_Read() : Reading operation                    */
+ /*                                                                   */
+ /*===================================================================*/
+-static inline BYTE K6502_Read( WORD wAddr )
++__attribute__((noinline)) static BYTE K6502_ReadSlow( WORD wAddr )
+ {
+-/*
+- *  Reading operation
+- *
+- *  Parameters
+- *    WORD wAddr              (Read)
+- *      Address to read
+- *
+- *  Return values
+- *    Read data
+- *
+- *  Remarks
+- *    0x0000 - 0x1fff  RAM ( 0x800 - 0x1fff is mirror of 0x0 - 0x7ff )
+- *    0x2000 - 0x3fff  PPU
+- *    0x4000 - 0x5fff  Sound
+- *    0x6000 - 0x7fff  SRAM ( Battery Backed )
+- *    0x8000 - 0xffff  ROM
+- *
+- */
+   BYTE byRet;
+ 
+   switch ( wAddr & 0xe000 )
+   {
+-    case 0x0000:  /* RAM */
+-      return RAM[ wAddr & 0x7ff ];
+ 
+     case 0x2000:  /* PPU */
+       if ( ( wAddr & 0x7 ) == 0x7 )   /* PPU Memory */
+@@ -129,7 +109,7 @@
+       if ( wAddr == 0x4015 )
+       {
+         // APU control
+-        byRet = APU_Reg[ 0x4015 ];
++        byRet = APU_Reg[ 0x15 ];
+ 	if ( ApuC1Atl > 0 ) byRet |= (1<<0);
+ 	if ( ApuC2Atl > 0 ) byRet |= (1<<1);
+ 	if (  !ApuC3Holdnote ) {
+@@ -140,7 +120,7 @@
+ 	if ( ApuC4Atl > 0 ) byRet |= (1<<3);
+ 
+ 	// FrameIRQ
+-        APU_Reg[ 0x4015 ] &= ~0x40;
++        APU_Reg[ 0x15 ] &= ~0x40;
+         return byRet;
+       }
+       else
+@@ -174,55 +154,30 @@
+       } else {    /* SRAM BANK */
+         return SRAMBANK[ wAddr & 0x1fff ];
+       }
+-
+-    case 0x8000:  /* ROM BANK 0 */
+-      return ROMBANK0[ wAddr & 0x1fff ];
+-
+-    case 0xa000:  /* ROM BANK 1 */
+-      return ROMBANK1[ wAddr & 0x1fff ];
+-
+-    case 0xc000:  /* ROM BANK 2 */
+-      return ROMBANK2[ wAddr & 0x1fff ];
+-
+-    case 0xe000:  /* ROM BANK 3 */
+-      return ROMBANK3[ wAddr & 0x1fff ];
+   }
+ 
+   return ( wAddr >> 8 ); /* when a register is not readable the upper half
+                             address is returned. */
+ }
+ 
++static inline BYTE K6502_Read( WORD wAddr )
++{
++  if ( wAddr & 0x8000 )
++    return ROMBANK[ ( wAddr >> 13 ) & 3 ][ wAddr & 0x1fff ];
++  if ( wAddr < 0x2000 )
++    return RAM[ wAddr & 0x7ff ];
++  return K6502_ReadSlow( wAddr );
++}
++
+ /*===================================================================*/
+ /*                                                                   */
+ /*               K6502_Write() : Writing operation                    */
+ /*                                                                   */
+ /*===================================================================*/
+-static inline void K6502_Write( WORD wAddr, BYTE byData )
++__attribute__((noinline)) static void K6502_WriteSlow( WORD wAddr, BYTE byData )
+ {
+-/*
+- *  Writing operation
+- *
+- *  Parameters
+- *    WORD wAddr              (Read)
+- *      Address to write
+- *
+- *    BYTE byData             (Read)
+- *      Data to write
+- *
+- *  Remarks
+- *    0x0000 - 0x1fff  RAM ( 0x800 - 0x1fff is mirror of 0x0 - 0x7ff )
+- *    0x2000 - 0x3fff  PPU
+- *    0x4000 - 0x5fff  Sound
+- *    0x6000 - 0x7fff  SRAM ( Battery Backed )
+- *    0x8000 - 0xffff  ROM
+- *
+- */
+-
+   switch ( wAddr & 0xe000 )
+   {
+-    case 0x0000:  /* RAM */
+-      RAM[ wAddr & 0x7ff ] = byData;
+-      break;
+ 
+     case 0x2000:  /* PPU */
+       switch ( wAddr & 0x7 )
+@@ -343,7 +298,7 @@
+               PPURAM[ 0x3f10 ] = PPURAM[ 0x3f14 ] = PPURAM[ 0x3f18 ] = PPURAM[ 0x3f1c ] = 
+               PPURAM[ 0x3f00 ] = PPURAM[ 0x3f04 ] = PPURAM[ 0x3f08 ] = PPURAM[ 0x3f0c ] = byData;
+               PalTable[ 0x00 ] = PalTable[ 0x04 ] = PalTable[ 0x08 ] = PalTable[ 0x0c ] =
+-              PalTable[ 0x10 ] = PalTable[ 0x14 ] = PalTable[ 0x18 ] = PalTable[ 0x1c ] = NesPalette[ byData ] | 0x8000;
++              PalTable[ 0x10 ] = PalTable[ 0x14 ] = PalTable[ 0x18 ] = PalTable[ 0x1c ] = NesPalette[ byData ] | 0x0020;
+             }
+             else
+ 	    if ( addr & 3 )
+@@ -481,6 +436,16 @@
+   }
+ }
+ 
++static inline void K6502_Write( WORD wAddr, BYTE byData )
++{
++  if ( wAddr < 0x2000 )
++  {
++    RAM[ wAddr & 0x7ff ] = byData;
++    return;
++  }
++  K6502_WriteSlow( wAddr, byData );
++}
++
+ // Reading/Writing operation (WORD version)
+ static inline WORD K6502_ReadW( WORD wAddr ){ return K6502_Read( wAddr ) | (WORD)K6502_Read( wAddr + 1 ) << 8; };
+ static inline void K6502_WriteW( WORD wAddr, WORD wData ){ K6502_Write( wAddr, wData & 0xff ); K6502_Write( wAddr + 1, wData >> 8 ); };
+diff -ruN a/mapper/InfoNES_Mapper_019.cpp b/mapper/InfoNES_Mapper_019.cpp
+--- a/mapper/InfoNES_Mapper_019.cpp	2026-12-16 16:49:41.439776475 +0530
++++ b/mapper/InfoNES_Mapper_019.cpp	2026-12-12 20:34:15.864762596 +0530
+@@ -69,7 +69,6 @@
+   /* Initialize State Register */
+   Map19_Regs[ 0 ] = 0x00;
+   Map19_Regs[ 1 ] = 0x00;
+-  Map19_Regs[ 2 ] = 0x00;
+ 
+   /* Set up wiring of the interrupt pin */
+   K6502_Set_Int_Wiring( 1, 1 ); 
+diff -ruN a/mapper/InfoNES_Mapper_045.cpp b/mapper/InfoNES_Mapper_045.cpp
+--- a/mapper/InfoNES_Mapper_045.cpp	2026-12-16 16:49:41.439776475 +0530
++++ b/mapper/InfoNES_Mapper_045.cpp	2026-12-12 20:34:15.864762596 +0530
+@@ -6,7 +6,7 @@
+ 
+ BYTE  Map45_Regs[7];
+ DWORD Map45_P[4],Map45_Prg0,Map45_Prg1,Map45_Prg2,Map45_Prg3;
+-DWORD Map45_C[4],Map45_Chr0, Map45_Chr1,Map45_Chr2, Map45_Chr3;
++DWORD Map45_C[8],Map45_Chr0, Map45_Chr1,Map45_Chr2, Map45_Chr3;
+ DWORD Map45_Chr4, Map45_Chr5, Map45_Chr6, Map45_Chr7;
+ 
+ BYTE Map45_IRQ_Enable;
+diff -ruN a/mapper/InfoNES_Mapper_080.cpp b/mapper/InfoNES_Mapper_080.cpp
+--- a/mapper/InfoNES_Mapper_080.cpp	2026-12-16 16:49:41.435776365 +0530
++++ b/mapper/InfoNES_Mapper_080.cpp	2026-12-12 20:34:15.872762563 +0530
+@@ -115,6 +115,7 @@
+       } else {
+         InfoNES_Mirroring( 0 );
+       }
++      break;
+ 
+     /* Set ROM Banks */
+     case 0x7efa:
+diff -ruN a/mapper/InfoNES_Mapper_082.cpp b/mapper/InfoNES_Mapper_082.cpp
+--- a/mapper/InfoNES_Mapper_082.cpp	2026-12-16 16:49:41.439776475 +0530
++++ b/mapper/InfoNES_Mapper_082.cpp	2026-12-12 20:34:15.856762628 +0530
+@@ -158,6 +158,7 @@
+       } else {
+         InfoNES_Mirroring( 0 );
+       }
++      break;
+ 
+     /* Set ROM Banks */
+     case 0x7efa:
+diff -ruN a/mapper/InfoNES_Mapper_135.cpp b/mapper/InfoNES_Mapper_135.cpp
+--- a/mapper/InfoNES_Mapper_135.cpp	2026-12-16 16:49:41.443776584 +0530
++++ b/mapper/InfoNES_Mapper_135.cpp	2026-12-12 20:34:15.852762644 +0530
+@@ -92,10 +92,10 @@
+       break;
+     case	5:
+       /* Set ROM Banks */
+-      ROMBANK0 = ROMPAGE( (((byData%0x07)<<2) + 0 ) % (NesHeader.byRomSize << 1) );
+-      ROMBANK1 = ROMPAGE( (((byData%0x07)<<2) + 1 ) % (NesHeader.byRomSize << 1) );
+-      ROMBANK2 = ROMPAGE( (((byData%0x07)<<2) + 2 ) % (NesHeader.byRomSize << 1) );
+-      ROMBANK3 = ROMPAGE( (((byData%0x07)<<2) + 3 ) % (NesHeader.byRomSize << 1) );
++      ROMBANK0 = ROMPAGE( (((byData&0x07)<<2) + 0 ) % (NesHeader.byRomSize << 1) );
++      ROMBANK1 = ROMPAGE( (((byData&0x07)<<2) + 1 ) % (NesHeader.byRomSize << 1) );
++      ROMBANK2 = ROMPAGE( (((byData&0x07)<<2) + 2 ) % (NesHeader.byRomSize << 1) );
++      ROMBANK3 = ROMPAGE( (((byData&0x07)<<2) + 3 ) % (NesHeader.byRomSize << 1) );
+       break;
+     case	6:
+       break;
+diff -ruN a/mapper/InfoNES_Mapper_140.cpp b/mapper/InfoNES_Mapper_140.cpp
+--- a/mapper/InfoNES_Mapper_140.cpp	2026-12-16 16:49:41.435776365 +0530
++++ b/mapper/InfoNES_Mapper_140.cpp	2026-12-12 20:34:15.868762580 +0530
+@@ -71,9 +71,9 @@
+ {
+   /* Set ROM Banks */
+   ROMBANK0 = ROMPAGE( (((byData&0xF0)>>2) + 0 ) % (NesHeader.byRomSize << 1) );
+-  ROMBANK1 = ROMPAGE( (((byData%0xF0)>>2) + 1 ) % (NesHeader.byRomSize << 1) );
+-  ROMBANK2 = ROMPAGE( (((byData%0xF0)>>2) + 2 ) % (NesHeader.byRomSize << 1) );
+-  ROMBANK3 = ROMPAGE( (((byData%0xF0)>>2) + 3 ) % (NesHeader.byRomSize << 1) );
++  ROMBANK1 = ROMPAGE( (((byData&0xF0)>>2) + 1 ) % (NesHeader.byRomSize << 1) );
++  ROMBANK2 = ROMPAGE( (((byData&0xF0)>>2) + 2 ) % (NesHeader.byRomSize << 1) );
++  ROMBANK3 = ROMPAGE( (((byData&0xF0)>>2) + 3 ) % (NesHeader.byRomSize << 1) );
+ 
+   /* Set PPU Banks */
+   PPUBANK[ 0 ] = VROMPAGE( (((byData&0x0F)<<3) + 0) % (NesHeader.byVRomSize << 3) );
