@@ -100,7 +100,9 @@ V2_SIM_SRCS = \
 	sdk/ui/src/veebha_shell.c
 
 NJ_DIR = build/ports_src/nano_j2me
+ifneq ($(wildcard $(NJ_DIR)/include/nj2me/nj.h),)
 NJ_CFLAGS = -I$(NJ_DIR)/include -I$(NJ_DIR)/src/core -I$(NJ_DIR)/src/midp -I$(NJ_DIR)/src/gfx \
+	-DVEEBHA_HAS_NANO_J2ME=1 -DNJ_USE_LIBC=1 -DNJ_THREADED_DISPATCH=1 \
 	-DNJ_VEEBHA_LITE=1 -DNJ_ENABLE_SUPERINSTR=1 \
 	-DNJ_MAX_STATICS=4096 -DNJ_MAX_STACK_SLOTS=2048 -DNJ_MAX_FRAMES=128 \
 	-DNJ_MAX_CLASSES=384 -DNJ_MAX_INTERNED=256 -DNJ_MAX_THREADS=16 \
@@ -130,16 +132,21 @@ NJ_ASAN_OBJS = $(patsubst %.c,$(BUILD_DIR)_asan/nj_asan/%.o,$(NJ_REL_SRCS))
 
 $(BUILD_DIR)/nj_sim/%.o: $(NJ_DIR)/src/%.c
 	@mkdir -p $(dir $@)
-	@gcc -O2 -std=c99 -w $(NJ_CFLAGS) -DNJ_USE_LIBC=1 -DNJ_THREADED_DISPATCH=1 -c $< -o $@
+	@gcc -O2 -std=c99 -w $(NJ_CFLAGS) -c $< -o $@
 
 $(BUILD_DIR)_asan/nj_asan/%.o: $(NJ_DIR)/src/%.c
 	@mkdir -p $(dir $@)
-	@gcc -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -std=c99 -w $(NJ_CFLAGS) -DNJ_USE_LIBC=1 -DNJ_THREADED_DISPATCH=1 -c $< -o $@
+	@gcc -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -std=c99 -w $(NJ_CFLAGS) -c $< -o $@
+else
+NJ_CFLAGS    =
+NJ_SIM_OBJS  =
+NJ_ASAN_OBJS =
+endif
 
 $(BUILD_DIR)/veebha_ui_sim: $(V2_SIM_SRCS) $(NJ_SIM_OBJS)
 	@mkdir -p $(BUILD_DIR)
 	@gcc -O2 -Wall -Wextra \
-		-I . -I boards/ -I sdk/include -I sdk/ui/include $(NJ_CFLAGS) -DNJ_USE_LIBC=1 \
+		-I . -I boards/ -I sdk/include -I sdk/ui/include $(NJ_CFLAGS) \
 		$(V2_SIM_SRCS) $(NJ_SIM_OBJS) \
 		-lSDL2 -lm -o $(BUILD_DIR)/veebha_ui_sim
 
@@ -157,7 +164,7 @@ asan: $(NJ_ASAN_OBJS)
 	@echo "[ASAN] Building with AddressSanitizer + UBSan..."
 	@mkdir -p $(BUILD_DIR)_asan
 	@gcc -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra \
-		-I . -I boards/ -I sdk/include -I sdk/ui/include $(NJ_CFLAGS) -DNJ_USE_LIBC=1 \
+		-I . -I boards/ -I sdk/include -I sdk/ui/include $(NJ_CFLAGS) \
 		$(V2_SIM_SRCS) $(NJ_ASAN_OBJS) \
 		-lSDL2 -lm -o $(BUILD_DIR)_asan/veebha_ui_sim
 	@echo "[ASAN] Running automated test verification..."

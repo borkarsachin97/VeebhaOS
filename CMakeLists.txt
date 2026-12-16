@@ -42,15 +42,21 @@ set(VEEBHA_V2_SOURCES
     sdk/ui/src/veebha_ui.c
     sdk/ui/src/veebha_gfx.c
     sdk/ui/src/veebha_font_montserrat.c
+    sdk/ui/src/veebha_font_deva.c
+    sdk/ui/src/veebha_deva_demo.c
     sdk/ui/src/veebha_icons.c
+    sdk/ui/src/veebha_emu_rot.c
     sdk/ui/src/veebha_widgets.c
     sdk/ui/src/veebha_textedit.c
     sdk/ui/src/veebha_panel.c
+    sdk/ui/src/veebha_notif.c
+    sdk/ui/src/veebha_phone.c
     sdk/ui/src/veebha_home.c
     sdk/ui/src/veebha_db.c
     sdk/ui/src/veebha_app_messages.c
     sdk/ui/src/veebha_app_contacts.c
     sdk/ui/src/veebha_app_tools.c
+    sdk/ui/src/veebha_app_timer.c
     sdk/ui/src/veebha_app_sysinfo.c
     sdk/ui/src/veebha_app_music.c
     sdk/ui/src/veebha_app_files.c
@@ -67,6 +73,8 @@ set(VEEBHA_V2_SOURCES
     sdk/ui/src/veebha_app_usb.c
     sdk/ui/src/veebha_app_monitor.c
     sdk/ui/src/veebha_app_mgr.c
+    sdk/ui/src/veebha_app_j2me.c
+    sdk/ui/src/veebha_j2me_stubs.c
     sdk/ui/src/veebha_shell.c
 )
 

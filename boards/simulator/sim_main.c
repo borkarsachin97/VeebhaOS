@@ -2220,7 +2220,7 @@ static int run_test_step(uint32_t frame_count)
                     return 167;
                 }
                 lv_refr_now(NULL);
-                hal_display_save_screenshot("/home/vixxkigoli/.gemini/antigravity/brain/b04608c8-9a6f-42ec-b13a-16d21e13438f/notif_panel.bmp");
+                hal_display_save_screenshot("/tmp/notif_panel.bmp");
 
                 /* Test Call Key toggling to Page 2 (Quick Settings) */
                 printf("[TEST] Step 48a: Injecting Call key to toggle to Quick Settings...\n");
@@ -2968,7 +2968,7 @@ static int run_test_step(uint32_t frame_count)
                 veebha_i18n_set_language(LANG_EN);
                 app_settings_open();
             } else if (frame_count == 946) {
-                hal_display_save_screenshot("/home/vixxkigoli/.gemini/antigravity/brain/b04608c8-9a6f-42ec-b13a-16d21e13438f/settings_list.bmp");
+                hal_display_save_screenshot("/tmp/settings_list.bmp");
             } else if (frame_count == 947) {
                 test_inject_key(VEEBHA_KEY_DOWN); /* 0 -> 1 */
             } else if (frame_count == 948) {
@@ -3158,7 +3158,7 @@ static int run_test_step(uint32_t frame_count)
             } else if (frame_count == 1060) {
                 printf("[TEST] Step 59b check: In Graphical Brick Breaker (Depth=%u, exp 2). Injecting paddle moves...\n",
                        win_mgr_get_depth());
-                hal_display_save_screenshot("/home/vixxkigoli/.gemini/antigravity/brain/b04608c8-9a6f-42ec-b13a-16d21e13438f/brick_breaker_fullscreen.bmp");
+                hal_display_save_screenshot("/tmp/brick_breaker_fullscreen.bmp");
                 test_inject_key(VEEBHA_KEY_NUM_4);
                 test_inject_key(VEEBHA_KEY_NUM_6);
                 test_inject_key(VEEBHA_KEY_NUM_5);
@@ -3182,7 +3182,7 @@ static int run_test_step(uint32_t frame_count)
             } else if (frame_count == 1068) {
                 printf("[TEST] Step 59d check: In Graphical Tetris Retro (Depth=%u, exp 2). Testing 10x16 matrix input...\n",
                        win_mgr_get_depth());
-                hal_display_save_screenshot("/home/vixxkigoli/.gemini/antigravity/brain/b04608c8-9a6f-42ec-b13a-16d21e13438f/tetris_fullscreen.bmp");
+                hal_display_save_screenshot("/tmp/tetris_fullscreen.bmp");
                 test_inject_key(VEEBHA_KEY_NUM_4); /* Move left */
                 test_inject_key(VEEBHA_KEY_NUM_6); /* Move right */
                 test_inject_key(VEEBHA_KEY_NUM_2); /* Rotate */

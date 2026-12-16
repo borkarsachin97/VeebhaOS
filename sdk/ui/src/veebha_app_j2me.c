@@ -8,13 +8,24 @@
  */
 
 #include "veebha_ui.h"
-#include "nj2me/nj.h"
-#include "nj2me/nj_jit.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <stdint.h>
 #include <stdbool.h>
+
+#if defined(VEEBHA_HAS_NANO_J2ME) || defined(NJ_VEEBHA_LITE)
+#define VEEBHA_BUILD_NANO_J2ME 1
+#elif defined(__has_include)
+#if __has_include("nj2me/nj.h")
+#define VEEBHA_BUILD_NANO_J2ME 1
+#endif
+#endif
+
+#ifdef VEEBHA_BUILD_NANO_J2ME
+
+#include "nj2me/nj.h"
+#include "nj2me/nj_jit.h"
 
 #if BOARD_HAS_RTOS_TASKS
 #include "FreeRTOS.h"
@@ -1632,3 +1643,32 @@ void veebha_app_j2me_get_stats(char *buf, size_t cap)
              (unsigned long)(st.heap_used / 1024u), (unsigned long)(st.heap_size / 1024u));
 #endif
 }
+
+#else
+
+void veebha_app_j2me_open_file(const char *path)
+{
+    (void)path;
+    ui_message("Java (J2ME)", "nano_j2me core is not linked on this build.\nSee ports/README.md to enable.");
+}
+
+void veebha_app_j2me_open(void)
+{
+    veebha_app_j2me_open_file(NULL);
+}
+
+bool veebha_app_j2me_is_active(void)
+{
+    return false;
+}
+
+void veebha_app_j2me_force_exit(void)
+{
+}
+
+void veebha_app_j2me_get_stats(char *buf, size_t cap)
+{
+    if (buf && cap > 0) snprintf(buf, cap, "J2ME disabled (nano_j2me not linked)\n");
+}
+
+#endif /* VEEBHA_BUILD_NANO_J2ME */
