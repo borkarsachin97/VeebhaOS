@@ -5,7 +5,7 @@ BUILD_DIR ?= build
 CMAKE ?= cmake
 BOARD ?= simulator
 
-.PHONY: all build sim test asan clean
+.PHONY: all build sim test asan ubsan lsan san clean
 
 all: build
 
@@ -97,6 +97,9 @@ V2_SIM_SRCS = \
 	sdk/ui/src/veebha_app_mgr.c \
 	sdk/ui/src/veebha_app_j2me.c \
 	sdk/ui/src/veebha_j2me_stubs.c \
+	sdk/ui/src/veebha_app_img.c \
+	third_party/tjpgdec/tjpgd.c \
+	third_party/stb/stbi_jpg.c \
 	sdk/ui/src/veebha_shell.c
 
 NJ_DIR = build/ports_src/nano_j2me
@@ -146,7 +149,7 @@ endif
 $(BUILD_DIR)/veebha_ui_sim: $(V2_SIM_SRCS) $(NJ_SIM_OBJS)
 	@mkdir -p $(BUILD_DIR)
 	@gcc -O2 -Wall -Wextra \
-		-I . -I boards/ -I sdk/include -I sdk/ui/include $(NJ_CFLAGS) \
+		-I . -I boards/ -I sdk/include -I sdk/ui/include -I third_party/tjpgdec -I third_party/stb $(NJ_CFLAGS) \
 		$(V2_SIM_SRCS) $(NJ_SIM_OBJS) \
 		-lSDL2 -lm -o $(BUILD_DIR)/veebha_ui_sim
 
@@ -161,14 +164,20 @@ test: build
 	@./$(BUILD_DIR)/veebha_ui_sim --test
 
 asan: $(NJ_ASAN_OBJS)
-	@echo "[ASAN] Building with AddressSanitizer + UBSan..."
+	@echo "[ASAN+UBSAN+LSAN] Building with AddressSanitizer + UBSan + LeakSanitizer..."
 	@mkdir -p $(BUILD_DIR)_asan
 	@gcc -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra \
-		-I . -I boards/ -I sdk/include -I sdk/ui/include $(NJ_CFLAGS) \
+		-I . -I boards/ -I sdk/include -I sdk/ui/include -I third_party/tjpgdec -I third_party/stb $(NJ_CFLAGS) \
 		$(V2_SIM_SRCS) $(NJ_ASAN_OBJS) \
 		-lSDL2 -lm -o $(BUILD_DIR)_asan/veebha_ui_sim
-	@echo "[ASAN] Running automated test verification..."
-	@./$(BUILD_DIR)_asan/veebha_ui_sim --test
+	@echo "[ASAN+UBSAN+LSAN] Running automated test verification..."
+	@ASAN_OPTIONS=detect_leaks=1:strict_string_checks=1:detect_stack_use_after_return=1:abort_on_error=1 \
+	 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 \
+	 ./$(BUILD_DIR)_asan/veebha_ui_sim --test
+
+ubsan: asan
+lsan: asan
+san: asan
 
 sim_v2: sim
 test_v2: test

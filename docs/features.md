@@ -44,7 +44,7 @@
 ## 4. Core Phone & Multimedia Suite
 
 * **Telephony & Productivity**: Contacts directory, SMS Messages with T9 text editor, Call Log, Notes & Editor, Multi-Alarm Clock, Countdown Timer, Stopwatch, Calculator, and Unit Converter.
-* **Multimedia**: Music Player (`MP3`, `WAV`, `FLAC` + album art view), FM Radio tuner with presets and route toggle, Camera live viewfinder (`YUV422 -> RGB565`), Voice Recorder, and SD/Host File Explorer.
+* **Multimedia**: Music Player (`MP3`, `WAV`, `FLAC` + album art view), Image Viewer (`BMP` & streaming Baseline `JPEG` via ChaN `TJpgDec` with zoom, pan, 90-degree rotate, and sibling browsing), FM Radio tuner with presets and route toggle, Camera live viewfinder (`YUV422 -> RGB565`), Voice Recorder, and SD/Host File Explorer.
 * **Arcade Classics**: Built-in Brick Breaker and Retro Snake.
 
 ---

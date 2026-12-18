@@ -83,6 +83,9 @@ set(VEEBHA_V2_SOURCES
     sdk/ui/src/veebha_app_mgr.c
     sdk/ui/src/veebha_app_j2me.c
     sdk/ui/src/veebha_j2me_stubs.c
+    sdk/ui/src/veebha_app_img.c
+    third_party/tjpgdec/tjpgd.c
+    third_party/stb/stbi_jpg.c
     sdk/ui/src/veebha_shell.c
 )
 
@@ -94,6 +97,8 @@ target_include_directories(veebha_os PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/boards
     ${CMAKE_CURRENT_SOURCE_DIR}/sdk/include
     ${CMAKE_CURRENT_SOURCE_DIR}/sdk/ui/include
+    ${CMAKE_CURRENT_SOURCE_DIR}/third_party/tjpgdec
+    ${CMAKE_CURRENT_SOURCE_DIR}/third_party/stb
 )
 
 if(BOARD STREQUAL "simulator")

@@ -260,6 +260,8 @@ void veebha_app_usb_open(void);
 void veebha_app_monitor_open(void);
 void veebha_app_graphs_open(void);
 void veebha_app_camera_open(void);
+void veebha_app_img_open(void);
+void veebha_app_img_open_file(const char *path);
 
 /* Aggregated multi-frame ui_draw profiler (zero cost when enabled == false) */
 typedef struct {

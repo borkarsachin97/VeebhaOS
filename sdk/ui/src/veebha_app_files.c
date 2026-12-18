@@ -26,6 +26,7 @@ extern void veebha_app_chip8_open_file(const char *path);
 extern void veebha_app_gb_open_file(const char *path);
 extern void veebha_app_nes_open_file(const char *path);
 extern void veebha_app_j2me_open_file(const char *path);
+extern void veebha_app_img_open_file(const char *path);
 
 #define MAX_SD_ENTRIES 4096
 
@@ -353,6 +354,10 @@ static void files_key(screen_t *s, const key_event_t *ev)
 #endif
         if (has_ext_ci(ename, ".jar")) {
             veebha_app_j2me_open_file(s_path_tmp);
+            return;
+        }
+        if (has_ext_ci(ename, ".jpg") || has_ext_ci(ename, ".jpeg") || has_ext_ci(ename, ".bmp")) {
+            veebha_app_img_open_file(s_path_tmp);
             return;
         }
         char sz_buf[24];

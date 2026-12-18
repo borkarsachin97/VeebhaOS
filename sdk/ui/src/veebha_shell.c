@@ -1161,6 +1161,20 @@ static void cmd_open(int argc, char **argv, veebha_shell_out_fn out_fn, void *ct
         } else veebha_app_j2me_open();
     } else if (str_eq_nocase(app, "files")) {
         veebha_app_files_open();
+    } else if (str_eq_nocase(app, "img") || str_eq_nocase(app, "image") || str_eq_nocase(app, "gallery")) {
+        if (argc >= 3) {
+            char path_buf[192];
+            size_t pos = 0;
+            for (int i = 2; i < argc && pos + 1 < sizeof(path_buf); i++) {
+                if (i > 2 && pos + 1 < sizeof(path_buf)) path_buf[pos++] = ' ';
+                size_t alen = strlen(argv[i]);
+                if (pos + alen >= sizeof(path_buf)) alen = sizeof(path_buf) - 1 - pos;
+                memcpy(path_buf + pos, argv[i], alen);
+                pos += alen;
+            }
+            path_buf[pos] = '\0';
+            veebha_app_img_open_file(path_buf);
+        } else veebha_app_img_open();
     } else if (str_eq_nocase(app, "sysinfo") || str_eq_nocase(app, "info")) {
         veebha_app_sysinfo_open();
     } else if (str_eq_nocase(app, "usb")) {
