@@ -13,8 +13,8 @@ VeebhaOS does not vendor third-party emulator/JVM source trees in Git. Instead, 
    - Includes: line-buffer + ISRAM pinning (`K6502_REGS`, `PPURAM`, `SPRRAM`, `.isram_text`), fast `K6502_Fetch`, 32-bit scanline writes, APU bugfixes, and `InfoNES_LineDone` hook.
 
 3. **nano_j2me** (MIT, plus `Terminus-OFL.txt` OFL-1.1 console bitmap font) — J2ME / MIDP 2.0 runtime (`ports/nano_j2me.patch`)
-   - Upstream: `https://github.com/lucinhu/nano_j2me` @ tag `v0.5.68` (`26106738bdd4fd60b76e33600dd3713df1895b85`)
-   - Includes: VeebhaOS 16-bit RGB565 / lightweight config tuning (`nj_config.h`), LCDUI/Graphics/Game hot-path optimizations, 64-bit integer div/mod soft-float elimination helpers, Terminus console font (`nj_font_data_console.h`), and optional MIPS32 baseline JIT backend (`nj_jit_mips32.c`).
+   - Upstream: `https://github.com/lucinhu/nano_j2me` @ commit `d79e9f4` (upstream absorbed VeebhaOS core/graphics optimizations and MIPS32 JIT in `6a6156d`)
+   - Includes: `NJ_VEEBHA_LITE` optional-module exclusion guards (`nj_builtins.c`, `nj_lib_system.c`, `nj_native.c`), Terminus console font (`nj_font_data_console.h`), and optional `CONFIG_BOARD_OBTEL_B10` profiling counters.
 
 ## Applying Patches
 
@@ -41,7 +41,8 @@ find build/ports_src/infones_prep -type f -exec sed -i 's/\r$//' {} +
 patch -d build/ports_src/infones_prep -p1 < ports/infones.patch
 
 # 3. nano_j2me
-git clone --depth 1 --branch v0.5.68 https://github.com/lucinhu/nano_j2me build/ports_src/nano_j2me
-rm -f build/ports_src/nano_j2me/src/gfx/nj_font_cjk*.h
+git clone https://github.com/lucinhu/nano_j2me build/ports_src/nano_j2me
+git -C build/ports_src/nano_j2me checkout d79e9f4
+rm -rf build/ports_src/nano_j2me/.git build/ports_src/nano_j2me/src/gfx/nj_font_cjk*.h
 patch -d build/ports_src/nano_j2me -p1 < ports/nano_j2me.patch
 ```

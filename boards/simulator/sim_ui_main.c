@@ -51,7 +51,7 @@ static void sim_shell_init_tcp(uint16_t port)
     struct sockaddr_in addr;
     memset(&addr, 0, sizeof(addr));
     addr.sin_family = AF_INET;
-    addr.sin_addr.s_addr = htonl(INADDR_ANY);
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
     addr.sin_port = htons(port);
 
     if (bind(s_listen_fd, (struct sockaddr *)&addr, sizeof(addr)) < 0 ||
@@ -593,23 +593,28 @@ int main(int argc, char **argv)
             }
             veebha_app_img_open_file("/tmp/veebha_test_img_a.bmp");
             ui_run_frame();
-            key_event_t ev_z = { .code = KEY_5, .down = 1, .time = 6000 };
-            ui_handle_key(&ev_z); /* zoom 100% / 150% */
+            key_event_t ev_z = { .code = KEY_CENTER, .down = 1, .time = 6000 };
+            ui_handle_key(&ev_z); /* toggle Fit <-> 100% zoom */
             ui_run_frame();
-            key_event_t ev_pr = { .code = KEY_6, .down = 1, .time = 6010 };
-            key_event_t ev_pd = { .code = KEY_8, .down = 1, .time = 6020 };
-            ui_handle_key(&ev_pr);
-            ui_handle_key(&ev_pd);
-            key_event_t ev_zout = { .code = KEY_CENTER, .down = 1, .time = 6030 };
-            ui_handle_key(&ev_zout); /* zoom out 10% */
+            key_event_t ev_zi = { .code = KEY_3, .down = 1, .time = 6005 };
+            ui_handle_key(&ev_zi); /* +10% zoom */
+            key_event_t ev_pr = { .code = KEY_RIGHT, .down = 1, .time = 6010 };
+            key_event_t ev_pd = { .code = KEY_DOWN, .down = 1, .time = 6020 };
+            ui_handle_key(&ev_pr); /* pan right while zoomed */
+            ui_handle_key(&ev_pd); /* pan down while zoomed */
+            key_event_t ev_zo = { .code = KEY_1, .down = 1, .time = 6025 };
+            ui_handle_key(&ev_zo); /* -10% zoom */
+            key_event_t ev_info = { .code = KEY_HASH, .down = 1, .time = 6030 };
+            ui_handle_key(&ev_info); /* toggle HUD info overlay */
             ui_run_frame();
             save_framebuffer_bmp("/tmp/sim_test_img_bmp.bmp");
+            ui_handle_key(&ev_info); /* hide HUD overlay */
 
+            ui_handle_key(&ev_z); /* return to Fit mode so RIGHT switches sibling */
             key_event_t ev_next = { .code = KEY_RIGHT, .down = 1, .time = 6040 };
             ui_handle_key(&ev_next); /* browse sibling JPEG */
-            ui_handle_key(&ev_z);
-            key_event_t ev_rot = { .code = KEY_3, .down = 1, .time = 6050 };
-            ui_handle_key(&ev_rot);
+            key_event_t ev_rot = { .code = KEY_STAR, .down = 1, .time = 6050 };
+            ui_handle_key(&ev_rot); /* rotate 90° & persist preference */
             ui_run_frame();
             int img_nz = 0;
             for (int px = 0; px < LCD_WIDTH * LCD_HEIGHT; px++) {
@@ -620,12 +625,37 @@ int main(int argc, char **argv)
                 return 1;
             }
             save_framebuffer_bmp("/tmp/sim_test_img_jpg.bmp");
+            /* Restore rotation preference to 0 so repeated tests start unrotated */
+            ui_handle_key(&ev_rot);
+            ui_handle_key(&ev_rot);
+            ui_handle_key(&ev_rot);
             key_event_t ev_img_exit = { .code = KEY_RSOFT, .down = 1, .time = 6060 };
             ui_handle_key(&ev_img_exit);
             ui_run_frame();
             unlink("/tmp/veebha_test_img_a.bmp");
             unlink("/tmp/veebha_test_img_b.jpg");
             printf("[SIM] Snapshot captured: /tmp/sim_test_img_bmp.bmp & jpg (Image Viewer BMP+TJpgDec verified)\n");
+
+            /* Smoke test Streaming TXT/Markdown E-Book Reader */
+            {
+                const char *rpath = "/tmp/veebha_test_book.md";
+                FILE *fb = fopen(rpath, "wb");
+                if (fb) {
+                    fputs("# VeebhaOS Reader\n\n- Streaming sliding window\n- Persistent VDB1 bookmarks\n\n"
+                          "Hello from the embedded TXT and Markdown reader running on a direct RGB565 framebuffer.\n", fb);
+                    fclose(fb);
+                }
+                veebha_app_reader_open_file(rpath);
+                ui_run_frame();
+                key_event_t ev_sz = { .code = KEY_CENTER, .down = 1, .time = 6100 };
+                ui_handle_key(&ev_sz); /* toggle Small font */
+                ui_run_frame();
+                key_event_t ev_rexit = { .code = KEY_RSOFT, .down = 1, .time = 6110 };
+                ui_handle_key(&ev_rexit);
+                ui_run_frame();
+                unlink(rpath);
+                printf("[SIM] Streaming TXT/Markdown reader smoke test passed\n");
+            }
         }
 
         printf("[SIM] All automated UI navigation & render tests passed!\n");

@@ -24,9 +24,10 @@
 
 * **System Monitor (`veebha_app_monitor.c`)**: Four live pages covering CPU/Bus load & clock controls, Heap Memory, Battery Voltage & Power state, and Audio/Keypad I/O counters.
 * **Quad Telemetry & Zoom Graphs**: 2x2 live graph view (`CPU`, `HEAP`, `BATT`, `FRAME ms`) plus full-height zoom mode with `MIN` / `AVG` / `PEAK` / `NOW` readouts.
-* **Remote Agent & Debug Shell (`veebha_shell.c` & `tools/veebha-shell.py`)**:
-  * Interactive CLI and binary protocol over USB CDC-ACM or TCP (`127.0.0.1:2323`).
-  * Supports CRC32-verified framebuffer capture (`shot`), automated key playback (`key`), app launching (`open`), DB config inspection (`db`), and optional hardware diagnostics gated cleanly by `BOARD_HAS_SHELL_HW_DEBUG`.
+* **Remote Agent & Debug Shell (`veebha_shell.c`, `veebha_shell_fs.c`, `veebha_shell_hw.c` & `tools/veebha-shell.py`)**:
+  * Interactive CLI and binary protocol over USB CDC-ACM or loopback TCP (`127.0.0.1:2323`).
+  * Supports CRC32-verified framebuffer capture (`shot`), automated key playback (`key`), app launching (`open`), DB config inspection (`db`), filesystem commands, and optional hardware diagnostics gated cleanly by `BOARD_HAS_SHELL_HW_DEBUG`.
+* **Visual Regression Diff Tool (`tools/ui_diff.py`)**: Standard-library BMP screenshot comparator for automated UI regression checks.
 
 ---
 
@@ -44,7 +45,7 @@
 ## 4. Core Phone & Multimedia Suite
 
 * **Telephony & Productivity**: Contacts directory, SMS Messages with T9 text editor, Call Log, Notes & Editor, Multi-Alarm Clock, Countdown Timer, Stopwatch, Calculator, and Unit Converter.
-* **Multimedia**: Music Player (`MP3`, `WAV`, `FLAC` + album art view), Image Viewer (`BMP` & streaming Baseline `JPEG` via ChaN `TJpgDec` with zoom, pan, 90-degree rotate, and sibling browsing), FM Radio tuner with presets and route toggle, Camera live viewfinder (`YUV422 -> RGB565`), Voice Recorder, and SD/Host File Explorer.
+* **Multimedia**: Music Player (`MP3`, `WAV`, `FLAC` + `cover.jpg`/`cover.bmp` album art via `TJpgDec`), Image Viewer (`BMP` + Baseline/Progressive `JPEG` via ChaN `TJpgDec` and `stb_image.h`; `OK` zoom `100%`/Fit, `1`/`3` zoom ±10%, D-Pad pan/browse, `*` persistent 90° rotate, `#` file info overlay), Streaming TXT/Markdown E-Book Reader (`veebha_app_reader.c` with `VDB1` bookmarks), FM Radio tuner with presets and route toggle, Camera live viewfinder (`YUV422 -> RGB565` + `.bmp` snapshot save), Voice Recorder, and SD/Host File Explorer.
 * **Arcade Classics**: Built-in Brick Breaker and Retro Snake.
 
 ---

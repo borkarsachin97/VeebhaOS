@@ -49,16 +49,21 @@ See the [Porting Guide (FreeRTOS & Linux Kernel)](docs/porting-guide.md) and [`p
 
 ## Key Features
 
-* **Direct RGB565 UI Engine (Zero LVGL, Zero-FPU)**: Fast software/DMA framebuffer renderer with smooth list scrolling, anti-aliased cards, softkey navigation (`LSK`/`RSK`/D-Pad), lock screen, and T9 text editing using 100% integer math.
+* **Fast, Zero-Overhead Direct RGB565 UI Engine (Zero LVGL, Zero-FPU)**: Bare-metal software/DMA framebuffer renderer with smooth scrolling, rounded cards, crisp bitmap icons, softkey navigation (`LSK`/`RSK`/D-Pad), and T9 text editing using 100% integer math.
+* **Idle Screen with Notifications & Live Status**: Home/idle screen displaying live notifications, ongoing activity/audio pill, time/date, **SIM**, **battery/charger**, and **USB** status indicators.
+* **Quick Shortcuts (`#` & `*`)**:
+  * Press **`#`** for **Quick Settings & Notifications** drawer (live notifications, media controls, torch level, Bluetooth, brightness, volume, and ring/power profiles).
+  * Press **`*`** for **Recent Apps / Task Switcher** (and fast lock/unlock on the idle screen).
+* **Multi-Page Grid Menu (3+ Pages)**: Paginated icon grid launcher spanning 3+ pages with dot/page indicators and instant D-Pad navigation.
+* **Hookable, Portable UI Architecture**: Clean capability-driven HAL (`BOARD_HAS_*` flags in `boards/board_config.h` and `sdk/include/veebha_hal.h`) lets you hook the UI engine directly into **FreeRTOS**, **Linux kernel**, desktop SDL2, or custom bare-metal runtimes with zero chip coupling.
 * **4 Built-in Themes & Multilingual Text**: Switch live between **Dark Amber**, **Dark Cyan**, **OLED Black**, and **High Contrast B&W**, with UTF-8 bitmap/vector font rendering (Latin + Devanagari).
-* **Universal Quick Settings & Notification Drawer**: Single-press toggle for live notifications, media playback banner, torch level, Bluetooth, brightness, volume, and audio/ring profiles.
-* **Live System Monitor & Quad Telemetry**: Real-time sparkline graphs for CPU load, clock/PSRAM speed, heap free bytes, battery mV, and frame render time (`Sys Monitor` + `2x2 Quad Telemetry`).
-* **Emulators & Java ME Runtime (`ports/`)**:
-  * **Chip-8** built-in emulator.
-  * Optional third-party patches in [`ports/`](ports/README.md) for **gnuboy** (`.gb` / `.gbc`), **InfoNES** (`.nes`), and **nano_j2me** (`.jar` MIDP 2.0 + Nokia UI), supporting 90-degree CCW landscape scaling and hardware key chords.
-* **Multimedia & Phone Suite**: Dialer, Contacts, SMS Messages, Call Log, Audio Player (MP3/WAV/FLAC), FM Radio, Camera viewfinder, Voice Recorder, File Explorer, Notes, Alarm Clock, Countdown Timer, Brick Arcade, and Retro Snake.
-* **VDB1 CRC32 Config Store (`veebha_db.c`)**: Compact CRC32-verified binary key-value database persisted to `0:/veebha.db` on FatFs targets or `/tmp/veebha_sim.db` on host POSIX targets.
-* **Remote Agent & Debug Shell (`tools/veebha-shell.py`)**: Interactive console over USB CDC-ACM or TCP (`2323`) supporting live CRC32 framebuffer captures (`shot`), key injection (`key`), app launching (`open`), and hardware inspection when enabled by the BSP.
+* **Live System Monitor, Quad Graphs & Benchmarks**: Real-time sparkline graphs and benchmarks for **CPU load**, **clock/PSRAM speed**, **frame render time (FPS / us)**, **heap memory**, and **battery voltage/mV** (`Sys Monitor` + `2x2 Quad View` + shell `bench`/`hwprobe`/`memprobe`/`dmabench`).
+* **10,000+ Games via Emulators & Java ME Runtime (`ports/`)**:
+  * **Chip-8** built-in emulator (`.ch8` / `.rom`).
+  * Optional third-party patches in [`ports/`](ports/README.md) for **Game Boy & Game Boy Color** (`gnuboy`, `.gb` / `.gbc` with demand-paged streaming bank cache), **NES** (`InfoNES`, `.nes`), and **Java ME** (`nano_j2me` MIDP 2.0 / CLDC 1.1 / Nokia UI `.jar`), with 90-degree CCW landscape scaling and keypad chords.
+* **Built-in Apps, Multimedia & Phone Suite**: Dialer, Contacts, SMS Messages, Call Log, **Camera** (live viewfinder + `.bmp` snapshot save), **Streaming Text/Markdown Reader** (sliding window + `VDB1` bookmarks), **File Manager** (FatFs / host explorer), **Image Viewer** (BMP + Baseline/Progressive JPEG with zoom, pan, persistent 90° rotate, and file info overlay), **FM Radio**, **Music Player** (MP3/WAV/FLAC + album art), Voice Recorder, Notes, Alarm Clock, Countdown Timer, Brick Arcade, Retro Snake, and many more.
+* **VDB1 CRC32 Config Store (`veebha_db.c`)**: Compact atomic CRC32-verified binary key-value database persisted to `0:/veebha.db` on FatFs targets or `/tmp/veebha_sim.db` on host POSIX targets.
+* **USB Agent & Debug Shell with Hotload (`tools/veebha-shell.py`)**: Interactive CLI & binary protocol over USB CDC-ACM or loopback TCP (`127.0.0.1:2323`) for automated testing and execution — supporting CRC32 framebuffer captures (`shot`), key injection (`key`), app launching (`open`), live register/FS inspection, and **`kload`/`kexec` RAM hotload** on supported targets.
 
 For a deeper feature walkthrough, see [Full Features Showcase](docs/features.md).
 
@@ -139,8 +144,8 @@ make obtel BSP_DIR=/path/to/board-bsp
 | **Keypad 0–9, \*, #** | Numpad or Top Row `0`–`9`, `*`, `#` | Numeric entry, T9 text input, game controls |
 | **Call Key (Green)** | `C` | Short press: Dial / Long press (600ms): Quick Settings |
 | **End / Power Key (Red)**| `E` | Return to Home / Exit app |
-| **Star Key (\*)** | `*` | Long press (600ms): Multitasking Task Switcher |
-| **Pound Key (#)** | `#` | Toggle T9 text entry mode (`Abc` -> `ABC` -> `123` -> `abc`) |
+| **Star Key (\*)** | `*` | Recent Apps / Task Switcher (and keypad lock on idle) |
+| **Pound Key (#)** | `#` | Quick Settings & Notifications drawer (or T9 entry mode inside editors) |
 
 ---
 

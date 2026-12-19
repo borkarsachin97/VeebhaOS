@@ -14,6 +14,13 @@
 #include <stdio.h>
 #include <string.h>
 
+#if BOARD_HAS_FATFS
+#include "ff.h"
+extern bool veebha_sd_ensure_mounted(void);
+#else
+#include <sys/stat.h>
+#endif
+
 #if BOARD_HAS_HAL_CAMERA
 #include "hal_camera.h"
 #include "cam_bf30a2.h"
@@ -30,16 +37,16 @@
 
 #define CAM_VIEWPORT_X      0
 #define CAM_VIEWPORT_Y      24
-#define CAM_VIEWPORT_W      176
-#define CAM_VIEWPORT_H      160
+#define CAM_VIEWPORT_W      ((LCD_WIDTH <= 240) ? LCD_WIDTH : 240)
+#define CAM_VIEWPORT_H      (((LCD_HEIGHT - 60) <= 160) ? (LCD_HEIGHT - 60) : 160)
 
 #define SENSOR_RAW_LINES    160
 #define SENSOR_LINE_BYTES   640
 #define SENSOR_BUF_SIZE     (SENSOR_RAW_LINES * SENSOR_LINE_BYTES) // 102,400 bytes
 
 #define SENSOR_ACTIVE_X_OFFSET  26  // 26 dummy/OB pixels before active scene in BF30A2 SPI packet
-#define CROP_X_OFFSET           ((240 - CAM_VIEWPORT_W) / 2) // (240 - 176) / 2 = 32 pixels crop from active left
-#define CROP_BYTE_OFFSET        ((SENSOR_ACTIVE_X_OFFSET + CROP_X_OFFSET) * 2) // (26 + 32) * 2 = 116 bytes
+#define CROP_X_OFFSET           ((240 - CAM_VIEWPORT_W) / 2)
+#define CROP_BYTE_OFFSET        ((SENSOR_ACTIVE_X_OFFSET + CROP_X_OFFSET) * 2)
 
 /* Viewfinder State */
 static bool     s_cam_initialized = false;
@@ -313,6 +320,80 @@ static void camera_draw(screen_t *s)
     }
 }
 
+static char     s_last_saved_path[64];
+static uint16_t s_snap_seq = 1;
+
+static bool camera_save_bmp(const uint16_t *fb, int w, int h)
+{
+    uint32_t row_bytes = ((uint32_t)w * 3u + 3u) & ~3u;
+    uint32_t file_size = 54u + row_bytes * (uint32_t)h;
+    uint8_t hdr[54] = {
+        'B', 'M',
+        (uint8_t)(file_size & 0xFF), (uint8_t)((file_size >> 8) & 0xFF),
+        (uint8_t)((file_size >> 16) & 0xFF), (uint8_t)((file_size >> 24) & 0xFF),
+        0, 0, 0, 0, 54, 0, 0, 0,
+        40, 0, 0, 0,
+        (uint8_t)(w & 0xFF), (uint8_t)((w >> 8) & 0xFF), 0, 0,
+        (uint8_t)(h & 0xFF), (uint8_t)((h >> 8) & 0xFF), 0, 0,
+        1, 0, 24, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+    };
+    uint8_t row_buf[240 * 3 + 4];
+    if (row_bytes > sizeof(row_buf)) return false;
+
+#if BOARD_HAS_FATFS
+    veebha_sd_ensure_mounted();
+    f_mkdir("/Photos");
+    FIL fp;
+    char path[64];
+    while (s_snap_seq < 9999) {
+        snprintf(path, sizeof(path), "/Photos/cam_%04u.bmp", (unsigned)s_snap_seq++);
+        if (f_open(&fp, path, FA_READ) == FR_OK) { f_close(&fp); continue; }
+        break;
+    }
+    if (f_open(&fp, path, FA_WRITE | FA_CREATE_ALWAYS) != FR_OK) return false;
+    UINT bw = 0;
+    f_write(&fp, hdr, 54, &bw);
+    for (int y = h - 1; y >= 0; y--) {
+        const uint16_t *src = fb + (size_t)y * (size_t)w;
+        for (int x = 0; x < w; x++) {
+            uint16_t p = src[x];
+            uint8_t r = (uint8_t)(((p >> 11) & 0x1F) << 3);
+            uint8_t g = (uint8_t)(((p >> 5)  & 0x3F) << 2);
+            uint8_t b = (uint8_t)((p         & 0x1F) << 3);
+            row_buf[x * 3 + 0] = b;
+            row_buf[x * 3 + 1] = g;
+            row_buf[x * 3 + 2] = r;
+        }
+        for (uint32_t pad = (uint32_t)w * 3u; pad < row_bytes; pad++) row_buf[pad] = 0;
+        f_write(&fp, row_buf, (UINT)row_bytes, &bw);
+    }
+    f_close(&fp);
+    snprintf(s_last_saved_path, sizeof(s_last_saved_path), "%s", path);
+    return true;
+#else
+    mkdir("/tmp/veebha_photos", 0755);
+    char path[64];
+    snprintf(path, sizeof(path), "/tmp/veebha_photos/cam_%04u.bmp", (unsigned)s_snap_seq++);
+    FILE *fp = fopen(path, "wb");
+    if (!fp) return false;
+    fwrite(hdr, 1, 54, fp);
+    for (int y = h - 1; y >= 0; y--) {
+        const uint16_t *src = fb + (size_t)y * (size_t)w;
+        for (int x = 0; x < w; x++) {
+            uint16_t p = src[x];
+            row_buf[x * 3 + 0] = (uint8_t)((p & 0x1F) << 3);
+            row_buf[x * 3 + 1] = (uint8_t)(((p >> 5) & 0x3F) << 2);
+            row_buf[x * 3 + 2] = (uint8_t)(((p >> 11) & 0x1F) << 3);
+        }
+        for (uint32_t pad = (uint32_t)w * 3u; pad < row_bytes; pad++) row_buf[pad] = 0;
+        fwrite(row_buf, 1, row_bytes, fp);
+    }
+    fclose(fp);
+    snprintf(s_last_saved_path, sizeof(s_last_saved_path), "%s", path);
+    return true;
+#endif
+}
+
 static void camera_key(screen_t *s, const key_event_t *ev)
 {
     (void)s;
@@ -323,6 +404,7 @@ static void camera_key(screen_t *s, const key_event_t *ev)
         if (!s_snapshot_mode) {
             s_snapshot_mode = true;
             s_flash_effect  = 1; // Trigger 1-frame white flash
+            (void)camera_save_bmp(s_viewfinder_fb, CAM_VIEWPORT_W, CAM_VIEWPORT_H);
 #if HAS_HW_CAMERA
             s_snap_time_ms  = timer_get_ms();
 #endif

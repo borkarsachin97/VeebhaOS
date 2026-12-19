@@ -525,8 +525,8 @@ static void menu_draw(screen_t *s)
             gfx_round(dot_x + p * 10, dot_y, 6, 4, 1, col);
         }
         /* hint */
-        char hint[16];
-        snprintf(hint, sizeof(hint), "%d/%d", page + 1, pages);
+        char hint[24];
+        snprintf(hint, sizeof(hint), "%d/%d", (page + 1) & 0xFF, pages & 0xFF);
         gfx_text(LCD_WIDTH - UI_PAD - gfx_text_width(hint, FONT_SMALL, 1), dot_y - 2,
                  hint, C_DIM, FONT_SMALL, 1, 0);
     }

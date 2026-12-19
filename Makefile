@@ -98,9 +98,12 @@ V2_SIM_SRCS = \
 	sdk/ui/src/veebha_app_j2me.c \
 	sdk/ui/src/veebha_j2me_stubs.c \
 	sdk/ui/src/veebha_app_img.c \
+	sdk/ui/src/veebha_app_reader.c \
 	third_party/tjpgdec/tjpgd.c \
 	third_party/stb/stbi_jpg.c \
-	sdk/ui/src/veebha_shell.c
+	sdk/ui/src/veebha_shell.c \
+	sdk/ui/src/veebha_shell_fs.c \
+	sdk/ui/src/veebha_shell_hw.c
 
 NJ_DIR = build/ports_src/nano_j2me
 ifneq ($(wildcard $(NJ_DIR)/include/nj2me/nj.h),)

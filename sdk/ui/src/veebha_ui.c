@@ -12,7 +12,7 @@
 #include <time.h>
 
 #if !BOARD_HAS_HAL_STATUS
-void veebha_hal_get_status(veebha_status_info_t *out)
+__attribute__((weak)) void veebha_hal_get_status(veebha_status_info_t *out)
 {
     if (!out) return;
     memset(out, 0, sizeof(*out));

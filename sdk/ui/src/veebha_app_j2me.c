@@ -1581,8 +1581,6 @@ void veebha_app_j2me_get_stats(char *buf, size_t cap)
     else st = ctx->perf_st;
 #if BOARD_HAS_RTOS_TASKS && BOARD_HAS_EMU_PROFILE
     extern void veebha_gfx_get_profile(uint32_t *, uint32_t *, uint32_t *, uint32_t *);
-    extern volatile nj_u4 g_nj_diag_poly_cnt, g_nj_diag_poly_c;
-    extern volatile nj_s4 g_nj_diag_poly_x0, g_nj_diag_poly_y0, g_nj_diag_poly_x1, g_nj_diag_poly_y1;
     uint32_t udraw = 0, uwin = 0, ublit = 0, utot = 0;
     unsigned long jit_comp = 0, jit_exec = 0, jit_bc = 0, jit_flt = 0, jit_unsup = 0, jit_kb = 0;
 #if NJ_ENABLE_JIT
@@ -1602,7 +1600,7 @@ void veebha_app_j2me_get_stats(char *buf, size_t cap)
              "Perf    : loop=%lu fps, paints=%lu/s, blits=%lu/s, frames=%lu\n"
              "CPU/VM  : frame=%lu ms, sleep=%lu ms, %lu k-insns/s, gc=%lu\n"
              "Split us: sched=%lu paint=%lu pres=%lu pace=%lu | LCD win=%lu blit=%lu\n"
-             "Sub us  : nat=%lu gc=%lu poly=%lu | Poly=%lu (%ld,%ld)-(%ld,%ld) c=%08lx\n"
+             "Sub us  : nat=%lu gc=%lu poly=%lu\n"
              "JIT     : comp=%lu exec=%lu bc=%lu flt=%lu unsup=%lu peak=%luKB\n"
              "JavaHeap: %lu / %lu KB (peak=%lu KB) | RTOSFree: %lu KB | Err: %s\n"
              "LogTail : %s | %s\n",
@@ -1624,10 +1622,6 @@ void veebha_app_j2me_get_stats(char *buf, size_t cap)
              (unsigned long)ctx->perf_nat_us,
              (unsigned long)ctx->perf_gc_us,
              (unsigned long)ctx->perf_poly_us,
-             (unsigned long)g_nj_diag_poly_cnt,
-             (long)g_nj_diag_poly_x0, (long)g_nj_diag_poly_y0,
-             (long)g_nj_diag_poly_x1, (long)g_nj_diag_poly_y1,
-             (unsigned long)g_nj_diag_poly_c,
              jit_comp, jit_exec, jit_bc, jit_flt, jit_unsup, jit_kb,
              (unsigned long)(st.heap_used / 1024u),
              (unsigned long)(st.heap_size / 1024u),

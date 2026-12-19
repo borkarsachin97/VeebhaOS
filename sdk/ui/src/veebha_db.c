@@ -334,20 +334,44 @@ bool db_save_file(const char *path)
     uint32_t len = db_serialize(buf, sizeof(buf));
     if (len < 16) return false;
 
+    char tmp_path[128];
+    snprintf(tmp_path, sizeof(tmp_path), "%.120s.tmp", path);
+
 #if BOARD_HAS_FATFS
     FIL f;
-    if (f_open(&f, path, FA_WRITE | FA_CREATE_ALWAYS) != FR_OK)
+    if (f_open(&f, tmp_path, FA_WRITE | FA_CREATE_ALWAYS) != FR_OK)
         return false;
     UINT bw = 0;
     FRESULT res = f_write(&f, buf, len, &bw);
+    FRESULT sres = f_sync(&f);
     f_close(&f);
-    if (res != FR_OK || bw != len) return false;
+    if (res != FR_OK || sres != FR_OK || bw != len) {
+        f_unlink(tmp_path);
+        return false;
+    }
+    f_unlink(path);
+    if (f_rename(tmp_path, path) != FR_OK) {
+        /* Fallback direct write if rename fails on unusual filesystem state */
+        if (f_open(&f, path, FA_WRITE | FA_CREATE_ALWAYS) != FR_OK) return false;
+        res = f_write(&f, buf, len, &bw);
+        f_close(&f);
+        f_unlink(tmp_path);
+        if (res != FR_OK || bw != len) return false;
+    }
 #else
-    FILE *f = fopen(path, "wb");
+    FILE *f = fopen(tmp_path, "wb");
     if (!f) return false;
     size_t bw = fwrite(buf, 1, len, f);
+    int fl = fflush(f);
     fclose(f);
-    if (bw != len) return false;
+    if (bw != len || fl != 0) {
+        remove(tmp_path);
+        return false;
+    }
+    if (rename(tmp_path, path) != 0) {
+        remove(tmp_path);
+        return false;
+    }
 #endif
     s_dirty = false;
     return true;

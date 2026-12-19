@@ -508,6 +508,15 @@ uint32_t SF_SYM(__truncdfsf2)(uint64_t d)
     return sf_round_pack(sign, exp, sig);
 }
 
+uint32_t SF_SYM(__floatunsisf)(uint32_t m)
+{
+    if (m == 0u) return 0u;
+    int exp = 31;
+    while (!(m & (1u << 31))) { m <<= 1; exp--; }
+    uint32_t sticky = (m & 0x1Fu) ? 1u : 0u;
+    return sf_round_pack(0u, exp, (m >> 5) | sticky);
+}
+
 uint32_t SF_SYM(__floatsisf)(int32_t i)
 {
     if (i == 0) return 0u;

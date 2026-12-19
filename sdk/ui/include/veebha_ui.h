@@ -262,6 +262,9 @@ void veebha_app_graphs_open(void);
 void veebha_app_camera_open(void);
 void veebha_app_img_open(void);
 void veebha_app_img_open_file(const char *path);
+bool veebha_img_load_thumb(const char *path, uint16_t *dst, int dst_w, int dst_h);
+void veebha_app_reader_open(void);
+void veebha_app_reader_open_file(const char *path);
 
 /* Aggregated multi-frame ui_draw profiler (zero cost when enabled == false) */
 typedef struct {

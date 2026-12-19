@@ -134,3 +134,5 @@ int nj_midp_hd_present_image(nj_vm *vm, const nj_image *image)
 }
 
 #endif /* NJ_VEEBHA_LITE */
+
+typedef int veebha_j2me_stubs_tu_nonempty;

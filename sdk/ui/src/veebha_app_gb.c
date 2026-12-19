@@ -8,6 +8,7 @@
 #include "veebha_ui.h"
 #include "veebha_emu_rot.h"
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <stdarg.h>
 
@@ -46,6 +47,8 @@ rcvar_t menu_exports[] = { RCV_END };
 
 static volatile bool s_gb_running = false;
 static volatile bool s_gb_quit = false;
+static volatile bool s_gb_loaded = false;
+static bool s_gb_exports_inited = false;
 static volatile uint32_t s_gb_frames = 0;
 static uint32_t s_gb_drawn_frame = 0;
 static uint32_t s_gb_fps = 0;
@@ -234,7 +237,10 @@ static void gb_task(void *arg)
         s_gb_frames++;
         if ((s_gb_frames & 7u) == 0) vTaskDelay(1);
     }
-    loader_unload();
+    if (s_gb_loaded) {
+        s_gb_loaded = false;
+        loader_unload();
+    }
     s_gb_running = false;
     s_gb_task_exited = true;
     vTaskSuspend(NULL);
@@ -281,12 +287,16 @@ static void gb_leave(screen_t *s)
     s_gb_shell_pad = 0;
 #if BOARD_HAS_RTOS_TASKS
     if (s_gb_task != NULL) {
-        for (int i = 0; i < 200 && !s_gb_task_exited; i++) vTaskDelay(1);
+        for (int i = 0; i < 500 && !s_gb_task_exited; i++) vTaskDelay(1);
         TaskHandle_t t = s_gb_task;
         s_gb_task = NULL;
         vTaskDelete(t);
     }
 #endif
+    if (s_gb_loaded) {
+        s_gb_loaded = false;
+        loader_unload();
+    }
     ui_screen_mode(&s_gb_screen, 0);
 }
 
@@ -311,13 +321,17 @@ void veebha_app_gb_open_file(const char *path)
 #if BOARD_HAS_RTOS_TASKS
     if (s_gb_task != NULL) {
         s_gb_quit = true;
-        for (int i = 0; i < 50 && !s_gb_task_exited; i++) vTaskDelay(1);
+        for (int i = 0; i < 500 && !s_gb_task_exited; i++) vTaskDelay(1);
         TaskHandle_t t = s_gb_task;
         s_gb_task = NULL;
         vTaskDelete(t);
     }
     s_gb_task_exited = false;
 #endif
+    if (s_gb_loaded) {
+        s_gb_loaded = false;
+        loader_unload();
+    }
     s_gb_running = false;
     s_gb_quit = false;
     s_gb_frames = 0;
@@ -342,19 +356,29 @@ void veebha_app_gb_open_file(const char *path)
         extern bool veebha_sd_ensure_mounted(void);
         veebha_sd_ensure_mounted();
 #endif
-        init_exports();
-        rc_command("set savedir 0:");
+        if (!s_gb_exports_inited) {
+            init_exports();
+            rc_command("set savedir 0:");
+            s_gb_exports_inited = true;
+        }
         vid_preinit();
         vid_init();
         pcm_init();
         char *rom_dup = strdup(path);
         if (rom_dup && loader_init(rom_dup) == 0) {
+            s_gb_loaded = true;
             emu_reset();
             vid_begin();
             lcd_begin();
             s_gb_running = true;
 #if BOARD_HAS_RTOS_TASKS
             s_gb_task = xTaskCreateStatic(gb_task, "GB", GB_STACK_WORDS, NULL, 2, GB_ISRAM_STACK, &s_gb_tcb);
+            if (!s_gb_task) {
+                s_gb_running = false;
+                s_gb_loaded = false;
+                loader_unload();
+                snprintf(s_gb_err, sizeof(s_gb_err), "GB task creation failed");
+            }
 #endif
         } else {
             if (rom_dup) free(rom_dup);

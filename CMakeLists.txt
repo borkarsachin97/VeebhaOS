@@ -84,9 +84,12 @@ set(VEEBHA_V2_SOURCES
     sdk/ui/src/veebha_app_j2me.c
     sdk/ui/src/veebha_j2me_stubs.c
     sdk/ui/src/veebha_app_img.c
+    sdk/ui/src/veebha_app_reader.c
     third_party/tjpgdec/tjpgd.c
     third_party/stb/stbi_jpg.c
     sdk/ui/src/veebha_shell.c
+    sdk/ui/src/veebha_shell_fs.c
+    sdk/ui/src/veebha_shell_hw.c
 )
 
 # Main executable target: veebha_os / veebha_ui_sim

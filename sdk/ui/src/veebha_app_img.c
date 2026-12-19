@@ -9,6 +9,7 @@
  */
 
 #include "veebha_ui.h"
+#include "veebha_db.h"
 #include "tjpgd.h"
 #include "stbi_jpg.h"
 #include <stdio.h>
@@ -177,8 +178,7 @@ static int        s_zoom_pct  = 0;     /* 0 = Fit-to-screen, else % of surface *
 static int        s_pan_x     = 0;     /* Scroll offset in zoomed viewport px */
 static int        s_pan_y     = 0;
 static bool       s_rot90     = false;
-static bool       s_show_hud  = true;
-static uint8_t    s_hud_ticks = 0;     /* Countdown frames/ticks to auto-hide */
+static bool       s_show_hud  = false;
 static uint8_t    s_held_pan  = 0;     /* Continuous pan key code when held */
 
 static sibling_t *s_sibs      = NULL;
@@ -645,9 +645,8 @@ static void load_current_file(const char *path)
     s_zoom_pct  = 0;
     s_pan_x     = 0;
     s_pan_y     = 0;
-    s_rot90     = false;
-    s_show_hud  = true;
-    s_hud_ticks = 20;
+    s_rot90     = (db_get_int("img.rot90", 0) != 0);
+    s_show_hud  = false;
 
     if (!path || !path[0]) {
         snprintf(s_err, sizeof(s_err), "No image path");
@@ -744,27 +743,27 @@ static void img_draw(screen_t *s)
     }
 
     if (s_show_hud) {
-        char top_buf[48];
+        char top_buf[64];
         if (s_sib_count > 1 && s_sib_idx >= 0) {
-            snprintf(top_buf, sizeof(top_buf), "%d/%d %.30s",
+            snprintf(top_buf, sizeof(top_buf), "%d/%d %.36s",
                      s_sib_idx + 1, s_sib_count, base_name(s_cur_path));
         } else {
-            snprintf(top_buf, sizeof(top_buf), "%.47s", base_name(s_cur_path));
+            snprintf(top_buf, sizeof(top_buf), "%.56s", base_name(s_cur_path));
         }
-        gfx_shade(0, 0, LCD_WIDTH, 18, 0x0000, 170);
+        gfx_shade(0, 0, LCD_WIDTH, 18, 0x0000, 185);
         gfx_text(4, 3, top_buf, C_TEXT, FONT_SMALL, 1, LCD_WIDTH - 8);
 
-        char bot_buf[48];
+        char bot_buf[64];
         if (s_zoom_pct <= 0) {
-            snprintf(bot_buf, sizeof(bot_buf), "FIT %dx%d%s",
-                     s_orig_w, s_orig_h, s_rot90 ? " 90" : "");
+            snprintf(bot_buf, sizeof(bot_buf), "FIT %dx%d %uB%s",
+                     s_orig_w, s_orig_h, (unsigned)s_file_sz, s_rot90 ? " 90" : "");
         } else {
-            snprintf(bot_buf, sizeof(bot_buf), "%d%% %dx%d%s",
-                     s_zoom_pct, s_orig_w, s_orig_h, s_rot90 ? " 90" : "");
+            snprintf(bot_buf, sizeof(bot_buf), "%d%% %dx%d %uB%s",
+                     s_zoom_pct, s_orig_w, s_orig_h, (unsigned)s_file_sz, s_rot90 ? " 90" : "");
         }
-        gfx_shade(0, LCD_HEIGHT - 18, LCD_WIDTH, 18, 0x0000, 170);
-        gfx_text(4, LCD_HEIGHT - 14, bot_buf, C_ACCENT, FONT_SMALL, 1, LCD_WIDTH - 54);
-        gfx_text(LCD_WIDTH - 34, LCD_HEIGHT - 14, "Back", C_TEXT, FONT_SMALL, 1, 32);
+        gfx_shade(0, LCD_HEIGHT - 32, LCD_WIDTH, 32, 0x0000, 185);
+        gfx_text(4, LCD_HEIGHT - 29, bot_buf, C_ACCENT, FONT_SMALL, 1, LCD_WIDTH - 8);
+        gfx_text(4, LCD_HEIGHT - 14, "OK:100% 1/3:-/+ *:Rot #:Info", C_DIM, FONT_SMALL, 1, LCD_WIDTH - 8);
     }
 }
 
@@ -794,8 +793,6 @@ static void apply_zoom(int new_zoom_pct)
         }
         clamp_pan();
     }
-    s_show_hud = true;
-    s_hud_ticks = 20;
     ui_redraw();
 }
 
@@ -803,10 +800,10 @@ static void step_pan(uint8_t code)
 {
     int step = 20;
     if (s_zoom_pct <= 0) return;
-    if (code == KEY_2)      s_pan_y -= step;
-    else if (code == KEY_8) s_pan_y += step;
-    else if (code == KEY_4) s_pan_x -= step;
-    else if (code == KEY_6) s_pan_x += step;
+    if (code == KEY_UP    || code == KEY_2) s_pan_y -= step;
+    else if (code == KEY_DOWN  || code == KEY_8) s_pan_y += step;
+    else if (code == KEY_LEFT  || code == KEY_4) s_pan_x -= step;
+    else if (code == KEY_RIGHT || code == KEY_6) s_pan_x += step;
     clamp_pan();
     ui_redraw();
 }
@@ -832,71 +829,64 @@ static void img_key(screen_t *s, const key_event_t *ev)
     }
 
     switch (ev->code) {
-    case KEY_5: {
-        int fit = calc_fit_pct();
+    case KEY_CENTER: {
+        /* OK: toggle 100% zoom <-> Fit (or 150% if fit is already >= 100%) */
         if (s_zoom_pct <= 0) {
-            /* First press on 5 -> 100% (or 150% if fit is already >= 100%) */
-            int target = (fit < 100) ? 100 : (fit + 50);
-            apply_zoom(target);
-        } else if (s_zoom_pct < 100) {
-            apply_zoom(100);
-        } else if (s_zoom_pct < 150) {
-            apply_zoom(s_zoom_pct + 25);
+            int fit = calc_fit_pct();
+            apply_zoom((fit < 100) ? 100 : (fit + 50));
         } else {
-            apply_zoom(s_zoom_pct + 50);
+            apply_zoom(0);
         }
         break;
     }
-    case KEY_CENTER:
-        if (s_zoom_pct > 0) {
-            /* Pressed OK while zoomed -> zoom out by 10% */
-            apply_zoom(s_zoom_pct - 10);
-        } else {
-            s_show_hud = !s_show_hud;
-            s_hud_ticks = s_show_hud ? 20 : 0;
-            ui_redraw();
-        }
+    case KEY_1:
+        /* 1: decrease zoom by 10% */
+        if (s_zoom_pct > 0) apply_zoom(s_zoom_pct - 10);
+        break;
+    case KEY_3:
+        /* 3: increase zoom by 10% */
+        apply_zoom(active_zoom_pct() + 10);
         break;
     case KEY_UP:
-        apply_zoom(active_zoom_pct() + 25);
-        break;
     case KEY_DOWN:
-        apply_zoom(active_zoom_pct() - 25);
-        break;
     case KEY_2:
     case KEY_4:
     case KEY_6:
     case KEY_8:
-        s_held_pan = ev->code;
-        step_pan(ev->code);
+        if (s_zoom_pct > 0) {
+            s_held_pan = ev->code;
+            step_pan(ev->code);
+        }
         break;
     case KEY_LEFT:
-        switch_sibling(-1);
+        if (s_zoom_pct > 0) {
+            s_held_pan = ev->code;
+            step_pan(ev->code);
+        } else {
+            switch_sibling(-1);
+        }
         break;
     case KEY_RIGHT:
-        switch_sibling(+1);
+        if (s_zoom_pct > 0) {
+            s_held_pan = ev->code;
+            step_pan(ev->code);
+        } else {
+            switch_sibling(+1);
+        }
         break;
-    case KEY_1:
-        apply_zoom(0);
-        break;
-    case KEY_3:
+    case KEY_STAR:
+        /* *: toggle 90 deg rotation and persist preference */
         s_rot90 = !s_rot90;
+        db_set_int("img.rot90", s_rot90 ? 1 : 0);
+        db_save_file(NULL);
         apply_zoom(0);
         break;
-    case KEY_0:
+    case KEY_HASH:
+    case KEY_LSOFT:
+        /* #: toggle file info overlay */
         s_show_hud = !s_show_hud;
-        s_hud_ticks = s_show_hud ? 20 : 0;
         ui_redraw();
         break;
-    case KEY_LSOFT: {
-        char info[192];
-        snprintf(info, sizeof(info),
-                 "File: %.40s\nFmt: %s  Size: %u B\nOrig: %dx%d\nZoom: %d%%  Rot: %s\n\n5:Zoom+ OK:Zoom-10%%\n2/4/6/8:Pan 3:Rot 1:Fit",
-                 base_name(s_cur_path), s_fmt[0] ? s_fmt : "-", (unsigned)s_file_sz,
-                 s_orig_w, s_orig_h, active_zoom_pct(), s_rot90 ? "90" : "0");
-        ui_message("Image Info", info);
-        break;
-    }
     case KEY_RSOFT:
     case KEY_END:
         ui_pop();
@@ -912,13 +902,6 @@ static void img_tick(screen_t *s)
     if (s_held_pan) {
         step_pan(s_held_pan);
     }
-    if (s_show_hud && s_hud_ticks > 0) {
-        s_hud_ticks--;
-        if (s_hud_ticks == 0) {
-            s_show_hud = false;
-            ui_redraw();
-        }
-    }
 }
 
 static void img_leave(screen_t *s)
@@ -932,7 +915,7 @@ static void img_leave(screen_t *s)
 static screen_t s_img_screen = {
     .title   = "Image Viewer",
     .left    = "Info",
-    .center  = "OK",
+    .center  = "Zoom",
     .right   = "Back",
     .draw    = img_draw,
     .key     = img_key,
@@ -940,6 +923,46 @@ static screen_t s_img_screen = {
     .leave   = img_leave,
     .tick_ms = 100
 };
+
+/* Reusable thumbnail decoder for Music Player album art */
+bool veebha_img_load_thumb(const char *path, uint16_t *dst, int dst_w, int dst_h)
+{
+    if (!path || !dst || dst_w <= 0 || dst_h <= 0) return false;
+    uint16_t *saved_px = s_px;
+    int saved_w = s_w, saved_h = s_h, saved_ow = s_orig_w, saved_oh = s_orig_h;
+    uint32_t saved_sz = s_file_sz;
+    char saved_fmt[8];
+    memcpy(saved_fmt, s_fmt, sizeof(saved_fmt));
+
+    s_px = NULL;
+    s_w = s_h = s_orig_w = s_orig_h = 0;
+    img_stream_t st;
+    bool ok = false;
+    if (stream_open(&st, path)) {
+        uint8_t magic[4] = { 0, 0, 0, 0 };
+        stream_read(&st, magic, 4);
+        stream_seek(&st, 0);
+        if (magic[0] == 'B' && magic[1] == 'M') ok = load_bmp(&st);
+        else if (magic[0] == 0xFF && magic[1] == 0xD8) ok = load_jpg(&st);
+        stream_close(&st);
+    }
+    if (ok && s_px && s_w > 0 && s_h > 0) {
+        for (int y = 0; y < dst_h; y++) {
+            int sy = (y * s_h) / dst_h;
+            for (int x = 0; x < dst_w; x++) {
+                int sx = (x * s_w) / dst_w;
+                dst[y * dst_w + x] = s_px[sy * s_w + sx];
+            }
+        }
+    }
+    free(s_px);
+    s_px = saved_px;
+    s_w = saved_w; s_h = saved_h;
+    s_orig_w = saved_ow; s_orig_h = saved_oh;
+    s_file_sz = saved_sz;
+    memcpy(s_fmt, saved_fmt, sizeof(s_fmt));
+    return ok;
+}
 
 void veebha_app_img_open_file(const char *path)
 {

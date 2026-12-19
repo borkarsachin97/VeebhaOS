@@ -360,6 +360,10 @@ static void files_key(screen_t *s, const key_event_t *ev)
             veebha_app_img_open_file(s_path_tmp);
             return;
         }
+        if (has_ext_ci(ename, ".txt") || has_ext_ci(ename, ".md") || has_ext_ci(ename, ".log")) {
+            veebha_app_reader_open_file(s_path_tmp);
+            return;
+        }
         char sz_buf[24];
         format_size(ent->size, false, sz_buf, sizeof(sz_buf));
         snprintf(s_msg_tmp, sizeof(s_msg_tmp), "%s\nSize: %s (%u B)\nPath: %s",

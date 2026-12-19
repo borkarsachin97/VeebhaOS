@@ -71,7 +71,7 @@ diff -ruN a/lcd.c b/lcd.c
  void lcd_refreshline()
 diff -ruN a/loader.c b/loader.c
 --- a/loader.c	2023-06-10 12:08:48.000000000 +0530
-+++ b/loader.c	2026-12-16 11:37:27.943769121 +0530
++++ b/loader.c	2026-12-19 11:30:38.023286832 +0530
 @@ -82,9 +82,101 @@
  static int ramsize_table[256] =
  {
@@ -242,7 +242,21 @@ diff -ruN a/loader.c b/loader.c
  	}
  	*len = l;
  	return d;
-@@ -326,7 +455,7 @@
+@@ -145,11 +274,12 @@
+ 
+ void loader_set_error(char *fmt, ...)
+ {
+-	char buf[1024];
++	char buf[256];
+ 	va_list ap;
+ 	va_start(ap, fmt);
+ 	vsnprintf(buf, sizeof buf, fmt, ap);
+ 	va_end(ap);
++	if (loader_error) free(loader_error);
+ 	loader_error = strdup(buf);
+ }
+ 
+@@ -326,7 +456,7 @@
  	if(!f) return -1;
  	bootrom.bank = realloc(data, 16384);
  	memset(bootrom.bank[0]+len, 0xff, 16384-len);
@@ -251,7 +265,7 @@ diff -ruN a/loader.c b/loader.c
  	fclose(f);
  	REG(RI_BOOT) = 0xfe;
  	return 0;
-@@ -351,12 +480,67 @@
+@@ -351,12 +481,74 @@
  
  int rom_load()
  {
@@ -322,27 +336,50 @@ diff -ruN a/loader.c b/loader.c
 +		if (!f) return -1;
 +		header = data;
 +	}
++
++	if (!paged && len < 0x150) {
++		if (data) free(data);
++		if (f && strcmp(romfile, "-")) fclose(f);
++		loader_set_error("ROM file too short (%d bytes)\n", len);
++		return -1;
++	}
  
  	memcpy(rom.name, header+0x0134, 16);
  	if (rom.name[14] & 0x80) rom.name[14] = 0;
-@@ -370,24 +554,75 @@
- 	mbc.romsize = romsize_table[header[0x0148]];
- 	mbc.ramsize = ramsize_table[header[0x0149]];
- 
+@@ -367,27 +559,82 @@
+ 	mbc.type = mbc_table[c];
+ 	mbc.batt = (batt_table[c] && !nobatt) || forcebatt;
+ 	rtc.batt = rtc_table[c];
+-	mbc.romsize = romsize_table[header[0x0148]];
+-	mbc.ramsize = ramsize_table[header[0x0149]];
+-
 -	if (!mbc.romsize) {
-+	if (!mbc.romsize || mbc.romsize > 512) {
-+		if (data) free(data);
-+		rom_cache_free();
-+		if (f && strcmp(romfile, "-")) fclose(f);
- 		loader_set_error("unknown ROM size %02X\n", header[0x0148]);
- 		return -1;
- 	}
- 	if (!mbc.ramsize) {
-+		if (data) free(data);
-+		rom_cache_free();
-+		if (f && strcmp(romfile, "-")) fclose(f);
- 		loader_set_error("unknown SRAM size %02X\n", header[0x0149]);
- 		return -1;
+-		loader_set_error("unknown ROM size %02X\n", header[0x0148]);
+-		return -1;
+-	}
+-	if (!mbc.ramsize) {
+-		loader_set_error("unknown SRAM size %02X\n", header[0x0149]);
+-		return -1;
++	{
++		byte rom_sz_code = header[0x0148];
++		byte ram_sz_code = header[0x0149];
++		mbc.romsize = romsize_table[rom_sz_code];
++		mbc.ramsize = ramsize_table[ram_sz_code];
++
++		if (!mbc.romsize || mbc.romsize > 512) {
++			if (data) free(data);
++			rom_cache_free();
++			if (f && strcmp(romfile, "-")) fclose(f);
++			loader_set_error("unknown ROM size %02X\n", rom_sz_code);
++			return -1;
++		}
++		if (!mbc.ramsize) {
++			if (data) free(data);
++			rom_cache_free();
++			if (f && strcmp(romfile, "-")) fclose(f);
++			loader_set_error("unknown SRAM size %02X\n", ram_sz_code);
++			return -1;
++		}
  	}
  
  	rlen = 16384 * mbc.romsize;
@@ -377,7 +414,7 @@ diff -ruN a/loader.c b/loader.c
 +		s_rom_fp = f;
 +	} else {
 +		/* from this point on, we may no longer access data and header */
-+		if (rlen == len) {
++		if (rlen <= len) {
 +			rom.bank = (void *)data;
 +		} else {
 +			void *nb = realloc(data, rlen);
@@ -406,7 +443,7 @@ diff -ruN a/loader.c b/loader.c
  
  	initmem(ram.sbank, 8192 * mbc.ramsize);
  	initmem(ram.ibank, 4096 * 8);
-@@ -398,8 +633,6 @@
+@@ -398,8 +645,6 @@
  	hw.cgb = ((c == 0x80) || (c == 0xc0)) && !forcedmg;
  	hw.gba = (hw.cgb && gbamode);
  
@@ -415,15 +452,18 @@ diff -ruN a/loader.c b/loader.c
  	return 0;
  }
  
-@@ -510,6 +743,7 @@
+@@ -508,8 +753,10 @@
+ 	sram_save();
+ 	if (romfile) FREENULL(romfile);
  	if (sramfile) FREENULL(sramfile);
++	if (rtcfile) FREENULL(rtcfile);
  	if (saveprefix) FREENULL(saveprefix);
  	if (rom.bank) FREENULL(rom.bank);
 +	rom_cache_free();
  	if (ram.sbank) FREENULL(ram.sbank);
  	if (bootrom.bank) FREENULL(bootrom.bank);
  	mbc.type = mbc.romsize = mbc.ramsize = mbc.batt = 0;
-@@ -527,7 +761,8 @@
+@@ -527,7 +774,8 @@
  {
  	int i;
  	char *n, *p;
@@ -433,6 +473,26 @@ diff -ruN a/loader.c b/loader.c
  	for (i = 0; s[i]; i++) if (isalnum(s[i])) *(p++) = tolower(s[i]);
  	*p = 0;
  	return n;
+@@ -547,7 +795,10 @@
+ 	sys_checkdir(savedir, 1); /* needs to be writable */
+ 
+ 	romfile = s;
+-	if(rom_load()) return -1;
++	if(rom_load()) {
++		romfile = 0;
++		return -1;
++	}
+ 	bootrom_load();
+ 	vid_settitle(rom.name);
+ 	if (savename && *savename)
+@@ -566,6 +817,7 @@
+ 
+ 	saveprefix = malloc(strlen(savedir) + strlen(name) + 2);
+ 	sprintf(saveprefix, "%s/%s", savedir, name);
++	free(name);
+ 
+ 	sramfile = malloc(strlen(saveprefix) + 5);
+ 	strcpy(sramfile, saveprefix);
 diff -ruN a/loader.h b/loader.h
 --- a/loader.h	2023-06-10 12:08:48.000000000 +0530
 +++ b/loader.h	2026-12-16 11:37:27.823768734 +0530

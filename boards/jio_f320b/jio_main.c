@@ -21,6 +21,7 @@
 #include <sys/socket.h>
 #include <netinet/in.h>
 #include <linux/fb.h>
+#include <time.h>
 
 #include "boards/board_config.h"
 #include "sdk/include/veebha_hal.h"
@@ -80,6 +81,73 @@ static uint8_t map_jio_evdev_key(uint16_t code)
     case 523: return KEY_HASH;
     default:  return 0;
     }
+}
+
+static bool jio_read_sysfs_str(const char *path, char *out, size_t n)
+{
+    int fd = open(path, O_RDONLY);
+    if (fd < 0) return false;
+    ssize_t r = read(fd, out, n - 1);
+    close(fd);
+    if (r <= 0) return false;
+    out[r] = '\0';
+    return true;
+}
+
+static int jio_read_sysfs_int(const char *path, int fallback)
+{
+    char buf[32];
+    if (!jio_read_sysfs_str(path, buf, sizeof(buf))) return fallback;
+    return atoi(buf);
+}
+
+void jio_set_backlight(int level_0_255)
+{
+    if (level_0_255 < 0) level_0_255 = 0;
+    if (level_0_255 > 255) level_0_255 = 255;
+    static const char *const bl_paths[] = {
+        "/sys/class/leds/lcd-backlight/brightness",
+        "/sys/class/backlight/lcd-backlight/brightness",
+        NULL
+    };
+    char buf[16];
+    int n = snprintf(buf, sizeof(buf), "%d\n", level_0_255);
+    for (int i = 0; bl_paths[i]; i++) {
+        int fd = open(bl_paths[i], O_WRONLY);
+        if (fd >= 0) {
+            ssize_t w = write(fd, buf, (size_t)n);
+            (void)w;
+            close(fd);
+            return;
+        }
+    }
+}
+
+void veebha_hal_get_status(veebha_status_info_t *out)
+{
+    if (!out) return;
+    memset(out, 0, sizeof(*out));
+    time_t raw = time(NULL);
+    struct tm *info = localtime(&raw);
+    if (info) {
+        out->hour = (uint8_t)info->tm_hour;
+        out->min  = (uint8_t)info->tm_min;
+        out->has_time = true;
+    } else {
+        out->hour = 12;
+        out->min  = 0;
+    }
+    int cap = jio_read_sysfs_int("/sys/class/power_supply/battery/capacity", 85);
+    if (cap < 0) cap = 0;
+    if (cap > 100) cap = 100;
+    out->battery_pct = (uint8_t)cap;
+
+    char st[32] = {0};
+    if (jio_read_sysfs_str("/sys/class/power_supply/battery/status", st, sizeof(st))) {
+        out->charging = (strncmp(st, "Charging", 8) == 0);
+    }
+    out->sd_mounted = (access("/sdcard", F_OK) == 0 || access("/mnt/sdcard", F_OK) == 0);
+    out->usb_conn = out->charging;
 }
 
 static void jio_fb_init(void)
@@ -166,7 +234,7 @@ static void jio_shell_init_tcp(uint16_t port)
     struct sockaddr_in addr;
     memset(&addr, 0, sizeof(addr));
     addr.sin_family = AF_INET;
-    addr.sin_addr.s_addr = htonl(INADDR_ANY);
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
     addr.sin_port = htons(port);
 
     if (bind(s_listen_fd, (struct sockaddr *)&addr, sizeof(addr)) < 0 ||

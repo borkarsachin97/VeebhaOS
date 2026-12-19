@@ -1,0 +1,35 @@
+name: VeebhaOS CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential cmake libsdl2-dev python3 gcc-arm-linux-gnueabihf
+
+      - name: Build & test simulator (out-of-box without ports)
+        run: make test -j$(nproc)
+
+      - name: Run ASan + UBSan + LSan suite
+        run: make asan -j$(nproc)
+
+      - name: Verify CMake simulator build
+        run: |
+          cmake -B build_cmake -S .
+          cmake --build build_cmake -j$(nproc)
+          ./build_cmake/veebha_ui_sim --test
+
+      - name: Cross-compile JioPhone F320B (ARMv7 Linux)
+        run: make BOARD=jio_f320b

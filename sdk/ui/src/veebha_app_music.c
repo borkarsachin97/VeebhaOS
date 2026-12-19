@@ -141,11 +141,62 @@ static void start_current_track(void)
 
 /* ---- Now Playing Screen ------------------------------------------------- */
 
-static void draw_album_art(int cx, int cy)
+#define ART_SIZE 60
+static uint16_t s_art_buf[ART_SIZE * ART_SIZE];
+static char     s_art_track[128] = {0};
+static bool     s_art_valid = false;
+
+static void music_try_load_album_art(const char *track_path)
+{
+    if (!track_path || !track_path[0]) {
+        s_art_valid = false;
+        s_art_track[0] = '\0';
+        return;
+    }
+    if (strcmp(s_art_track, track_path) == 0)
+        return;
+
+    snprintf(s_art_track, sizeof(s_art_track), "%s", track_path);
+    s_art_valid = false;
+
+    char dir[128];
+    const char *slash = strrchr(track_path, '/');
+    if (slash && slash > track_path) {
+        size_t dl = (size_t)(slash - track_path);
+        if (dl >= sizeof(dir)) dl = sizeof(dir) - 1;
+        memcpy(dir, track_path, dl);
+        dir[dl] = '\0';
+    } else {
+        dir[0] = '\0';
+    }
+
+    static const char *const candidates[] = {
+        "cover.jpg", "cover.jpeg", "cover.bmp",
+        "folder.jpg", "Folder.jpg", "COVER.JPG", "COVER.BMP"
+    };
+    char art_path[160];
+    for (size_t i = 0; i < sizeof(candidates) / sizeof(candidates[0]); i++) {
+        snprintf(art_path, sizeof(art_path), "%s/%s", dir, candidates[i]);
+        if (veebha_img_load_thumb(art_path, s_art_buf, ART_SIZE, ART_SIZE)) {
+            s_art_valid = true;
+            return;
+        }
+    }
+}
+
+static void draw_album_art(int cx, int cy, const char *track_path)
 {
     /* 60x60 Album Art Frame */
     int x = cx - 30;
     int y = cy - 30;
+    music_try_load_album_art(track_path);
+
+    gfx_round(x - 1, y - 1, 62, 62, 6, C_CARD);
+    if (s_art_valid) {
+        gfx_blit(x, y, ART_SIZE, ART_SIZE, s_art_buf);
+        return;
+    }
+
     gfx_round(x, y, 60, 60, 6, C_CARD);
     gfx_round(x + 2, y + 2, 56, 56, 4, C_BG);
 
@@ -165,6 +216,7 @@ static void np_draw(screen_t *s)
     int w = LCD_WIDTH - 2 * UI_PAD;
     int dur_sec = t->duration_sec > 0 ? t->duration_sec : 180;
     const char *title_str = t->title;
+    const char *art_path = t->path;
 
 #if BOARD_HAS_HAL_AUDIO_PLAYER
     if (audio_player_is_active()) {
@@ -182,7 +234,7 @@ static void np_draw(screen_t *s)
 
     /* 1. Album Art Center Piece */
     int art_y = UI_TOP + 40;
-    draw_album_art(LCD_WIDTH / 2, art_y);
+    draw_album_art(LCD_WIDTH / 2, art_y, art_path);
 
 #if BOARD_HAS_HAL_AUDIO_PLAYER
     if (audio_player_is_active()) {
